@@ -127,6 +127,25 @@ try {
   await frame.locator('main.vp[data-view="front"][data-projection="parallel"]').waitFor();
   await frame.locator('.scope-orientation[data-orientation-view="front"]').waitFor();
   assert.deepEqual(await facesOf(), ["front"]);
+  // Bevels represent distinct camera directions, not decorative subdivisions.
+  assert.equal(await compass.locator('[data-cube-kind="edge"]').count(),4);
+  assert.equal(await compass.locator('[data-cube-kind="corner"]').count(),4);
+  assert.match(await compass.locator('.scope-cube-outline').getAttribute("d"), / Q /);
+  const assertDirection = async expected => {
+    const c = await frame.locator("main.vp").evaluate(()=>window.__sawhorse.camera());
+    const delta=c.eye.map((x,i)=>x-c.target[i]);
+    const len=Math.hypot(...delta);
+    assert.ok(delta.every((x,i)=>Math.abs(x/len-expected[i])<.001),`Camera direction ${delta} does not match ${expected}`);
+    assert.equal(c.projection,"parallel");
+  };
+  await compass.locator('[data-cube-region="top-front"] polygon').click();
+  await compass.locator('[data-cube-region="top-front"][aria-pressed="true"]').waitFor();
+  await assertDirection([0,-Math.SQRT1_2,Math.SQRT1_2]);
+  await compass.locator('[data-cube-region="top-front-right"]').press("Enter");
+  await compass.locator('[data-cube-region="top-front-right"][aria-pressed="true"]').waitFor();
+  await assertDirection([1/Math.sqrt(3),-1/Math.sqrt(3),1/Math.sqrt(3)]);
+  assert.equal(await compass.getByRole("button",{name:"Choose orientation view"}).getAttribute("title"),"Top Front Right");
+  await setCompass("front");
   for(const id of ["back","left","right","bottom","top"]){
     await setCompass(id);
     assert.deepEqual(await facesOf(), [id]);

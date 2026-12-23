@@ -339,7 +339,7 @@ export function Viewport(props: ViewportProps) {
           </div>
         </>
       ) : null}
-      {props.onOrient && engine ? <OrientationCube basis={engine.orientationBasis()} view={camAttr.view} projection={camAttr.projection} onView={props.onOrient} /> : null}
+      {props.onOrient && engine ? <OrientationCube basis={engine.orientationBasis()} view={camAttr.view} projection={camAttr.projection} onView={props.onOrient} onDiagonal={direction=>engine.setDiagonalView(direction)} /> : null}
       {!nav?.mode ? props.selectionActions : null}
       {props.toolActions}
       <div className="legend">

@@ -1495,6 +1495,18 @@ varying float vOwnerState;`,
     this.fit(view, this.workingBox());
   }
 
+  /** A cube edge/corner is an exact parallel diagonal, but not a named legacy view.
+   * Use the same framing as standard views and keep the normal camera/render callbacks. */
+  setDiagonalView(dir: Vec3): void {
+    const direction = new THREE.Vector3(...dir).normalize();
+    if (direction.lengthSq()<0.99 || Math.abs(direction.z)>.9999) return;
+    this.view = null;
+    this.useProjection("parallel");
+    this.camera.position.copy(this.controls.target).add(direction);
+    this.camera.up.set(0,0,1);
+    this.fit(undefined, this.workingBox());
+  }
+
   /** Switch parallel / perspective keeping the target, direction and on-screen size. */
   setProjection(p: Projection): void {
     if (p === this.projection) return;
