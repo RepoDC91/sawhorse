@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { BrandMark } from "./glyphs";
 import { editorName, isScopeBuild } from "../lib/scopeBuild";
+import { isScopeWorkspace } from "../lib/scopeWorkspace";
 import { BAR_VIEWS, type ViewId } from "../viewport/camera";
 
 // "Plugins" (lane 11) sits after Tools: commands from enabled plugins, and managing them.
@@ -38,6 +39,7 @@ export interface TopBarProps {
   onCredits?: () => void;
   /** Drop-down contents by menu name; a menu without an entry is not in the bar (lane 67). */
   menus?: Partial<Record<string, MenuItem[]>>;
+  workspaceLayout?: { compactTools: boolean; panelsOpen: boolean; toggleTools: () => void; togglePanels: () => void };
 }
 
 function Entry({ item: it, sub, setSub, close }: { item: MenuItem; sub: string | null; setSub: (s: string | null) => void; close: () => void }) {
@@ -86,7 +88,7 @@ function Entry({ item: it, sub, setSub, close }: { item: MenuItem; sub: string |
   );
 }
 
-export function TopBar({ view, onView, credits, showCredits = true, creditsState, creditsTitle, onCredits, menus }: TopBarProps) {
+export function TopBar({ view, onView, credits, showCredits = true, creditsState, creditsTitle, onCredits, menus, workspaceLayout }: TopBarProps) {
   const [open, setOpen] = useState<string | null>(null);
   const [sub, setSub] = useState<string | null>(null);
   const navRef = useRef<HTMLElement>(null);
@@ -117,10 +119,12 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
 
   return (
     <header className="top">
-      <div className="brand" title={isScopeBuild() ? "Scope Model — powered by the Sawhorse engine" : "Sawhorse"}>
-        {!isScopeBuild() && <BrandMark />}
-        {editorName()}
-      </div>
+      {!isScopeWorkspace() && (
+        <div className="brand" title={isScopeBuild() ? "Scope Model — powered by the Sawhorse engine" : "Sawhorse"}>
+          {!isScopeBuild() && <BrandMark />}
+          {editorName()}
+        </div>
+      )}
       <nav className="menu" aria-label="Menu" ref={navRef}>
         {shown.map((m) => {
           const items = menus![m]!;
@@ -148,6 +152,16 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
           </button>
         ))}
       </div>
+      {workspaceLayout && (
+        <div className="scope-layout-controls" role="group" aria-label="Workspace layout">
+          <button type="button" aria-label={workspaceLayout.compactTools ? "Expand modelling toolbar" : "Compact modelling toolbar"} title={workspaceLayout.compactTools ? "Expand modelling toolbar" : "Compact modelling toolbar"} aria-pressed={workspaceLayout.compactTools} onClick={workspaceLayout.toggleTools}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
+          </button>
+          <button type="button" aria-label={workspaceLayout.panelsOpen ? "Hide properties panels" : "Show properties panels"} title={workspaceLayout.panelsOpen ? "Hide properties panels" : "Show properties panels"} aria-pressed={workspaceLayout.panelsOpen} onClick={workspaceLayout.togglePanels}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg>
+          </button>
+        </div>
+      )}
       {showCredits ? (
       <button type="button" className="chip" title={creditsTitle ?? "Render credits on this device"} data-state={creditsState} onClick={onCredits}>
         Credits <b id="credits">{credits ?? "—"}</b>

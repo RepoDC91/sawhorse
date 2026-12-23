@@ -4,6 +4,7 @@ import { TopBar, type MenuItem } from "./components/TopBar";
 import { DemoBanner } from "./components/DemoBanner";
 import { isWebDemo } from "./lib/site";
 import { defaultDisplayUnits, editorName, isScopeBuild } from "./lib/scopeBuild";
+import { isScopeWorkspace } from "./lib/scopeWorkspace";
 import { helpLinks, openLink } from "./lib/help";
 import { ToolRail } from "./components/ToolRail";
 import { Viewport, type KernelState, type ViewportPointer } from "./components/Viewport";
@@ -415,6 +416,11 @@ export function App() {
   const [swatches, setSwatches] = useState<Record<string, string>>({});
   const [shadowPreview, setShadowPreview] = useState<Shadows | null>(null);
   const [focusMaterials, setFocusMaterials] = useState(0);
+  const [scopeCompactTools, setScopeCompactTools] = useState(false);
+  const [scopePanelsOpen, setScopePanelsOpen] = useState(true);
+  useEffect(() => {
+    if (focusTags > 0 || focusMaterials > 0) setScopePanelsOpen(true);
+  }, [focusTags, focusMaterials]);
   const [engineObj, setEngineObj] = useState<ViewportEngine | null>(null);
   // Lane 12: the model, or its drawing sheets (the 3D view stays loaded under them).
   const [mode, setModeState] = useState<WorkMode>(loadMode);
@@ -3549,7 +3555,7 @@ export function App() {
 
   return (
     <div
-      className={`app${dragging ? " dropping" : ""}${mode === "sheets" ? " sheets-mode" : ""}`}
+      className={`app${dragging ? " dropping" : ""}${mode === "sheets" ? " sheets-mode" : ""}${isScopeWorkspace() && scopeCompactTools ? " scope-compact-tools" : ""}${isScopeWorkspace() && !scopePanelsOpen ? " scope-panels-hidden" : ""}`}
       id="app"
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes("Files")) return;
@@ -3610,6 +3616,12 @@ export function App() {
         creditsTitle={chipTitle}
         onCredits={() => setRenderFocus((n) => n + 1)}
         menus={menus}
+        workspaceLayout={isScopeWorkspace() && mode === "model" ? {
+          compactTools: scopeCompactTools,
+          panelsOpen: scopePanelsOpen,
+          toggleTools: () => setScopeCompactTools((value) => !value),
+          togglePanels: () => setScopePanelsOpen((value) => !value),
+        } : undefined}
       />
       <ToolRail active={toolId} onSelect={selectTool} plugins={plugins.toolDefs} />
       <SceneTabs

@@ -13,6 +13,7 @@ import "./styles/app.css";
 import "./styles/drawings.css";
 import { App } from "./App";
 import { isScopeBuild } from "./lib/scopeBuild";
+import { installScopeWorkspace } from "./lib/scopeWorkspace";
 import "./styles/scope-model.css";
 
 if (isScopeBuild()) document.documentElement.dataset.scopeModel = "true";
@@ -24,6 +25,8 @@ try {
 } catch {
   /* no location in some hosts */
 }
+
+installScopeWorkspace();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -79,6 +79,33 @@ try {
   await darkPage.waitForSelector('main.vp[data-kernel="ready"]');
   await darkPage.screenshot({ path: "scope-smoke/dark.png" });
   await dark.close();
+
+  // Exercise a real embedded document with the exact production parent origin.
+  const embedded = await context.newPage();
+  const parentUrl = "https://model.scope.cloud/scope-workspace-test";
+  await embedded.route(parentUrl, (route) => route.fulfill({
+    contentType: "text/html",
+    body: `<!doctype html><iframe id="editor" style="width:100%;height:780px;border:0" src="${server.url}?embed=scope&theme=light&autosave=0"></iframe>`,
+  }));
+  await embedded.goto(parentUrl);
+  const frame = embedded.frameLocator("#editor");
+  await frame.locator('main.vp[data-kernel="ready"]').waitFor();
+  assert.equal(await frame.locator(".brand").count(), 0);
+  assert.equal(await frame.locator("html").getAttribute("data-scope-workspace"), "true");
+  await frame.getByRole("button", { name: "Hide properties panels" }).click();
+  assert.equal(await frame.getByRole("complementary", { name: "Panels" }).isVisible(), false);
+  await frame.getByRole("button", { name: "Show properties panels" }).click();
+  assert.equal(await frame.getByRole("complementary", { name: "Panels" }).isVisible(), true);
+  await frame.getByRole("button", { name: "Compact modelling toolbar" }).click();
+  assert.equal(await frame.locator(".tool small").first().isVisible(), false);
+  await frame.getByRole("button", { name: "Expand modelling toolbar" }).click();
+  assert.equal(await frame.locator(".tool small").first().isVisible(), true);
+  await embedded.evaluate((target) => {
+    document.querySelector("#editor").contentWindow.postMessage({type:"scope.model.workspace.theme.v1",theme:"dark"}, target);
+  }, origin);
+  await frame.locator('html[data-theme="dark"]').waitFor({state:"attached"});
+  await embedded.screenshot({path:"scope-smoke/embedded-dark.png"});
+  await embedded.close();
   assert.deepEqual(errors, []);
   assert.deepEqual(foreignRequests, []);
   console.log("Scope smoke passed: brand, metric default, WASM, closed solid, native save/open, local-only network, dark appearance.");
