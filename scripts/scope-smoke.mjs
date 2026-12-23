@@ -115,6 +115,18 @@ try {
   // The compass is a projection of the real camera and its face buttons use real views.
   const compass = frame.getByRole("group", {name:"Camera orientation"});
   await compass.waitFor();
+  // The cube floats directly above the viewport; only the view selector has a surface.
+  const floatingStyle = await compass.evaluate(el=>{
+    const s=getComputedStyle(el);
+    const trigger=getComputedStyle(el.querySelector(".scope-orientation-trigger"));
+    return {background:s.backgroundColor,border:s.borderTopWidth,shadow:s.boxShadow,triggerBorder:trigger.borderTopWidth,triggerRadius:trigger.borderTopLeftRadius,gap:s.rowGap};
+  });
+  assert.equal(floatingStyle.background,"rgba(0, 0, 0, 0)");
+  assert.equal(floatingStyle.border,"0px");
+  assert.equal(floatingStyle.shadow,"none");
+  assert.equal(floatingStyle.triggerBorder,"1px");
+  assert.equal(floatingStyle.triggerRadius,"8px");
+  assert.equal(floatingStyle.gap,"4px");
   const facesOf = () => compass.locator("[data-cube-face]").evaluateAll(els=>els.map(el=>el.dataset.cubeFace).sort());
   const setCompass = async id => {
     await compass.getByRole("button",{name:"Choose orientation view"}).click();
