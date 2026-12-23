@@ -147,6 +147,24 @@ try {
   await frame.locator('.scope-orientation[data-orientation-view="custom"]').waitFor();
   assert.notEqual(await compassGeometry(),beforeOrbit);
   await setCompass("persp");
+  const orientationTrigger = compass.getByRole("button",{name:"Choose orientation view"});
+  assert.equal(await orientationTrigger.evaluate(el=>el.matches(":focus-visible")),false);
+  await orientationTrigger.click();
+  const orientationMenu = compass.getByRole("group",{name:"Standard camera views"});
+  await orientationMenu.waitFor();
+  assert.equal(await orientationMenu.getByRole("group",{name:"3D views"}).getByRole("button").count(),2);
+  assert.equal(await orientationMenu.getByRole("group",{name:"Orthographic views"}).getByRole("button").count(),6);
+  assert.equal(await orientationMenu.locator('[data-orient-view="persp"]').getAttribute("aria-pressed"),"true");
+  await embedded.screenshot({path:"scope-smoke/orientation-menu.png"});
+  await orientationTrigger.press("Escape");
+  await orientationMenu.waitFor({state:"detached"});
+  assert.equal(await orientationTrigger.evaluate(el=>document.activeElement===el),true);
+  await orientationTrigger.press("Enter");
+  await orientationMenu.waitFor();
+  await orientationMenu.locator('[data-orient-view="top"]').press("Enter");
+  await frame.locator('main.vp[data-view="top"]').waitFor();
+  assert.equal(await orientationTrigger.evaluate(el=>document.activeElement===el),true);
+  await setCompass("persp");
   await embedded.screenshot({path:"scope-smoke/orientation-cube.png"});
 
   await frame.getByRole("button", { name: "Iso", exact: true }).click();
@@ -179,6 +197,10 @@ try {
   await assertRailFits(1440, 1100, 1);
   await assertRailFits(1440, 560, 2);
   await assertRailFits(700, 780);
+  assert.ok(await compass.evaluate(el=>{
+    const r=el.getBoundingClientRect(), vp=el.closest("main.vp").getBoundingClientRect();
+    return r.left>=vp.left && r.right<=vp.right && r.top>=vp.top && r.bottom<=vp.bottom;
+  }));
   await assertRailFits(1440, 780, 2);
   assert.equal(await frame.getByRole("button", { name: "Undo", exact: true }).isDisabled(), true);
   assert.equal(await frame.getByRole("button", { name: "Redo", exact: true }).isDisabled(), true);
