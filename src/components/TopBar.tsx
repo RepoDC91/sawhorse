@@ -94,7 +94,7 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
   const navRef = useRef<HTMLElement>(null);
   // Scope host authorises the native File menu entries; standalone Sawhorse and
   // preview remain local-only. The protocol contains no identity or file bytes.
-  const [projectMenu, setProjectMenu] = useState<{ enabled: boolean } | null>(null);
+  const [projectMenu, setProjectMenu] = useState<{ enabled: boolean; openEnabled: boolean } | null>(null);
   const projectMenuChannel = "scope.model.project-menu.v1";
   const projectParent = "https://model.scope.cloud";
   useEffect(() => {
@@ -103,8 +103,8 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
       if (event.source !== window.parent || event.origin !== projectParent ||
           event.data?.type !== projectMenuChannel || event.data?.action !== "state" ||
           typeof event.data?.enabled !== "boolean") return;
-      setProjectMenu({ enabled: event.data.enabled });
-      window.parent.postMessage({ type: projectMenuChannel, action: "ready" }, projectParent);
+      setProjectMenu({ enabled: event.data.enabled, openEnabled: typeof event.data.openEnabled === "boolean" ? event.data.openEnabled : event.data.enabled });
+      window.parent.postMessage({ type: projectMenuChannel, action: "ready", browse: true }, projectParent);
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
@@ -115,13 +115,16 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
       ["Open from project…", "open"],
       ["Save to project…", "save"],
       ["Project recovery…", "recovery"],
-    ] as const).map(([label, action]) => ({
-      label, disabled: !projectMenu.enabled,
-      title: projectMenu.enabled ? label : "Select an authorised project and wait for the editor to connect.",
-      onSelect: () => {
-        if (projectMenu.enabled && isScopeWorkspace()) window.parent.postMessage({ type: projectMenuChannel, action }, projectParent);
-      },
-    })),
+    ] as const).map(([label, action]) => {
+      const enabled = action === "open" ? projectMenu.openEnabled : projectMenu.enabled;
+      return {
+        label, disabled: !enabled,
+        title: enabled ? label : action === "open" ? "Wait for the signed-in Scope workspace to connect." : "Select an authorised project and wait for the editor to connect.",
+        onSelect: () => {
+          if (enabled && isScopeWorkspace()) window.parent.postMessage({ type: projectMenuChannel, action }, projectParent);
+        },
+      };
+    }),
   ] : [];
 
 
