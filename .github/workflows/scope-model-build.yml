@@ -1,0 +1,56 @@
+name: Scope Model build
+
+# Only the Scope candidate branch. No deployment, domain change or customer data.
+on:
+  push:
+    branches: [scope-model-v1]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scope-model-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SAWHORSE_NO_WSL: "1"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates
+      - run: npm install -g wasm-pack@0.15.0
+      - run: npm ci
+      - name: Build the Scope browser runtime
+        run: node scripts/build-scope.mjs
+      - name: Frontend regressions
+        run: npm test
+      - name: Install Chromium
+        timeout-minutes: 20
+        run: npx playwright install --with-deps chromium
+      - name: Scope browser smoke
+        run: node scripts/scope-smoke.mjs
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: scope-model-smoke
+          path: scope-smoke/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v5
+        with:
+          name: scope-model-runtime
+          path: dist/
+          if-no-files-found: error
