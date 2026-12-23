@@ -121,6 +121,44 @@ try {
   }, editorOrigin);
   await frame.locator('html[data-theme="dark"]').waitFor({state:"attached"});
   await embedded.locator('body[data-ready="true"]').waitFor({state:"attached"});
+  // Production-origin document channel: transfer a real native saved model,
+  // verify its solid, capture it again, and reject a stale document binding.
+  const request = async (action, fields = {}) => embedded.evaluate(async ({action, fields, editorOrigin}) => {
+    const frame = document.querySelector("#editor");
+    const requestId = crypto.randomUUID();
+    const payload = {...fields};
+    if (Array.isArray(payload.bytes)) payload.bytes = new Uint8Array(payload.bytes).buffer;
+    return new Promise((resolve,reject)=>{
+      const timer = setTimeout(()=>{window.removeEventListener("message",listen);reject(Error("document request timed out"));},20000);
+      function listen(e){
+        if(e.origin!==editorOrigin||e.source!==frame.contentWindow||e.data?.type!=="scope.model.documents.v1"||e.data.requestId!==requestId)return;
+        clearTimeout(timer);window.removeEventListener("message",listen);
+        const {bytes,...rest}=e.data;
+        resolve({...rest,...(bytes?{bytes:[...new Uint8Array(bytes)]}:{})});
+      }
+      window.addEventListener("message",listen);
+      frame.contentWindow.postMessage({type:"scope.model.documents.v1",requestId,action,...payload},editorOrigin,payload.bytes?[payload.bytes]:[]);
+    });
+  },{action,fields,editorOrigin});
+  const initial = await request("status");
+  assert.equal(initial.ok,true);
+  const opened = await request("open",{name:"Test.shz",bytes:[...saved]});
+  assert.equal(opened.ok,true);
+  assert.notEqual(initial.documentId,opened.documentId);
+  await frame.locator('main.vp[data-objects="1"][data-watertight="true"]').waitFor();
+  assert.ok(Math.abs(Number(await frame.locator("main.vp").getAttribute("data-volume"))-0.001)<1e-8);
+  const wrong = await request("capture",{documentId:initial.documentId});
+  assert.equal(wrong.error,"DOCUMENT_CHANGED");
+  const captured = await request("capture",{documentId:opened.documentId});
+  assert.equal(captured.ok,true);
+  assert.ok(captured.bytes.length>100);
+  assert.deepEqual(captured.bytes.slice(0,4),[80,75,3,4]);
+  const repeated=await request("capture",{documentId:opened.documentId,previousDigest:captured.digest});
+  assert.equal(repeated.unchanged,true,"unchanged model should not create another recovery copy");
+  const reopened=await request("open",{name:"Roundtrip.shz",bytes:captured.bytes});
+  assert.equal(reopened.ok,true);
+  await frame.locator('main.vp[data-objects="1"][data-watertight="true"]').waitFor();
+  assert.notEqual(reopened.documentId,opened.documentId);
   assert.deepEqual(embeddedErrors, []);
   await embedded.screenshot({path:"scope-smoke/embedded-dark.png"});
   await embeddedContext.close();
