@@ -212,6 +212,52 @@ try {
   await frame.locator('main.vp[data-triangles="0"][data-can-redo="true"]').waitFor();
   await frame.getByRole("button", { name: "Redo", exact: true }).click();
   await frame.locator('main.vp[data-triangles="2"][data-can-undo="true"]').waitFor();
+  // Selection actions are genuinely context-sensitive and dispatch existing tools.
+  // Top view + fit puts the interior of the existing rectangle well away from its edges.
+  await frame.getByRole("button", { name: "Top", exact: true }).click();
+  await frame.locator('main.vp[data-view="top"]').waitFor();
+  await frame.getByRole("button", { name: "Fit model to view", exact: true }).click();
+  await frame.getByRole("button", { name: "Select", exact: true }).click();
+  const viewport = frame.locator("main.vp");
+  const actions = frame.getByRole("group", {name:"Selection actions"});
+  async function clickPart(kind, count = 1) {
+    const point = await viewport.evaluate((el, kind) => {
+      const h = window.__sawhorse;
+      const parts = h.parts();
+      const idx = parts.findIndex(p => p.kind === kind && (kind !== "face" || p.normal[2] > .99));
+      const p = h.partScreenCenter(idx);
+      if (!p) throw Error("no visible part: " + kind);
+      return { x: p[0], y: p[1] };
+    }, kind);
+    await frame.locator("#cv").click({position:point, clickCount:count});
+  }
+  assert.equal(await actions.count(), 0);
+  await clickPart("region");
+  await frame.locator('.scope-selection-actions[data-selection-kind="region"]').waitFor();
+  assert.equal(await actions.getByRole("button", {name:"Paint selection"}).count(), 0);
+  await actions.getByRole("button", {name:"Push / Pull selection"}).click();
+  await frame.locator('.tool[data-tool="pushpull"][aria-pressed="true"]').waitFor();
+  await actions.waitFor({state:"detached"});
+  await embedded.keyboard.type("50");
+  await embedded.keyboard.press("Enter");
+  await frame.locator('main.vp[data-objects="1"][data-watertight="true"]').waitFor();
+  assert.ok(Math.abs(Number(await viewport.getAttribute("data-volume"))-0.001)<1e-8);
+  await frame.getByRole("button", { name: "Select", exact: true }).click();
+  await clickPart("face");
+  await frame.locator('.scope-selection-actions[data-selection-kind="face"]').waitFor();
+  assert.equal(await actions.getByRole("button", {name:"Paint selection"}).isVisible(), true);
+  await actions.getByRole("button", {name:"Scale selection"}).click();
+  await frame.locator('.tool[data-tool="scale"][aria-pressed="true"]').waitFor();
+  await actions.waitFor({state:"detached"});
+  await frame.getByRole("button", { name: "Select", exact: true }).click();
+  await clickPart("face", 2);
+  await frame.locator('.scope-selection-actions[data-selection-kind="object"]').waitFor();
+  assert.match(await actions.textContent(), /XYZ:.*200.*100.*50/);
+  assert.equal(await actions.getByRole("button", {name:"Push / Pull selection"}).count(), 0);
+  await embedded.screenshot({path:"scope-smoke/selection-actions.png"});
+  await actions.getByRole("button", {name:"Clear selection"}).click();
+  await actions.waitFor({state:"detached"});
+  await frame.locator('main.vp[data-selection="0"]').waitFor();
   assert.deepEqual(embeddedErrors, []);
   await embedded.screenshot({path:"scope-smoke/embedded-dark.png"});
   await embeddedContext.close();

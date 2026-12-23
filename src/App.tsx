@@ -8,6 +8,7 @@ import { isScopeWorkspace } from "./lib/scopeWorkspace";
 import { installScopeDocuments, MAX_SCOPE_DOCUMENT_BYTES } from "./lib/scopeDocuments";
 import { helpLinks, openLink } from "./lib/help";
 import { ToolRail } from "./components/ToolRail";
+import { SelectionActions } from "./components/SelectionActions";
 import { Viewport, type KernelState, type ViewportPointer } from "./components/Viewport";
 import { SidePanel, type PaneId } from "./components/SidePanel";
 import { CutListReport } from "./components/CutListReport";
@@ -3718,6 +3719,18 @@ export function App() {
         busy={busy !== null}
         selectionCount={selection.length}
         hoverKind={hover?.kind}
+        selectionActions={isScopeWorkspace() && mode === "model" && kernelState === "ready" && st && toolId === "select" && selection.length > 0 && !viewMenu && !toolView.box && busySince === null && !startupNotice ? (
+          <SelectionActions
+            selection={selection}
+            state={st}
+            units={units}
+            onTool={(id) => void afterPointer(() => selectTool(id))}
+            onEditGroup={selection.length === 1 && selection[0].kind === "node" && st.graph.nodes.some(n => n.id === (selection[0] as { node: number }).node && !n.locked && n.parent === st.graph.context) ? () => {
+              if (selection[0]?.kind === "node") host.enterGroup(selection[0].node);
+            } : undefined}
+            onClear={() => setSelection([])}
+          />
+        ) : undefined}
         onPointer={onPointer}
         onCamera={(v, p) => {
           setCamView(v);

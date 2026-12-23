@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { MeshData, MeshPart } from "../kernel/types";
 import type { Vec3 } from "../lib/edit";
 import { INFERENCE_STYLES, LEGEND_KINDS, type InferenceKind } from "../lib/inferenceStyle";
@@ -74,6 +74,8 @@ export interface ViewportProps {
   busy?: boolean;
   /** Number of selected entities (a data attribute for tests). */
   selectionCount?: number;
+  /** Optional embedded Scope selection controls. */
+  selectionActions?: ReactNode;
   /** Kind of the entity under the cursor (a data attribute for tests). */
   hoverKind?: string;
   onPointer?: (p: ViewportPointer) => void;
@@ -332,6 +334,7 @@ export function Viewport(props: ViewportProps) {
           </div>
         </>
       ) : null}
+      {!nav?.mode ? props.selectionActions : null}
       <div className="legend">
         {LEGEND_KINDS.map((k) => INFERENCE_STYLES[k]).map((s) => (
           <span key={s.token}>
