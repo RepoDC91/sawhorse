@@ -28,14 +28,14 @@ const host = process.env.TAURI_DEV_HOST;
  * the build (it sets TAURI_ENV_PLATFORM). Both policies refuse outside scripts and fonts.
  * Development (vite serve) has none: the dev client injects inline scripts.
  */
-export function contentSecurityPolicy(renderService = process.env.VITE_RENDER_SERVICE_URL || "http://127.0.0.1:8787"): string {
+export function contentSecurityPolicy(renderService = process.env.VITE_RENDER_SERVICE_URL || "http://127.0.0.1:8787", scopeBuild = process.env.VITE_SCOPE_MODEL === "1"): string {
   let render = "";
   try {
     render = new URL(renderService).origin;
   } catch {
     render = "";
   }
-  const withRender = (list: string) => (render ? `${list} ${render}` : list);
+  const withRender = (list: string) => (!scopeBuild && render ? `${list} ${render}` : list);
   return [
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval' blob:",
@@ -43,7 +43,7 @@ export function contentSecurityPolicy(renderService = process.env.VITE_RENDER_SE
     withRender("img-src 'self' data: blob:"),
     "font-src 'self' data:",
     "worker-src 'self' blob:",
-    withRender("connect-src 'self'") + " https: http://localhost:* http://127.0.0.1:*",
+    scopeBuild ? "connect-src 'self'" : withRender("connect-src 'self'") + " https: http://localhost:* http://127.0.0.1:*",
     "media-src 'self' data: blob:",
     "object-src 'none'",
     "base-uri 'self'",
@@ -55,9 +55,16 @@ function cspMeta(): Plugin {
   return {
     name: "sawhorse-csp",
     apply: "build",
-    transformIndexHtml() {
+    transformIndexHtml(html) {
       if (process.env.TAURI_ENV_PLATFORM) return [];
-      return [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: contentSecurityPolicy() }, injectTo: "head-prepend" }];
+      const scopeBuild = process.env.VITE_SCOPE_MODEL === "1";
+      return {
+        html: scopeBuild ? html
+          .replace("<title>Sawhorse</title>", "<title>Scope Model</title>")
+          .replace("Sawhorse: a free, local-first push/pull 3D modeler for woodworkers and makers.", "Scope Model — freeform 3D modelling (powered by Sawhorse).")
+          .replace(/<link rel="icon" type="image\/svg\+xml" href="\.\/sawhorse\.svg"\s*\/>/, "") : html,
+        tags: [{ tag: "meta", attrs: { "http-equiv": "Content-Security-Policy", content: contentSecurityPolicy() }, injectTo: "head-prepend" }],
+      };
     },
   };
 }

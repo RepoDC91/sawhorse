@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { isScopeBuild } from "../lib/scopeBuild";
 import { CutListPane, type CutListPaneProps } from "./CutListPane";
 import type { CreditsHandle } from "../credits/useCredits";
 import type { RenderPasses } from "../render/passes";
@@ -159,7 +160,7 @@ export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, 
     if (focusMaterials > 0) setPane("materials");
   }, [focusMaterials]);
   useEffect(() => {
-    if (focusPlugins > 0) setPane("plugins");
+    if (focusPlugins > 0 && !isScopeBuild()) setPane("plugins");
   }, [focusPlugins]);
 
   return (
@@ -206,7 +207,7 @@ export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, 
         onKeyDown={gripKey}
       />
       <div className="tabs" role="tablist">
-        {TABS.filter((t) => renderOn || t.id !== "render").map((t) => (
+        {TABS.filter((t) => (renderOn || t.id !== "render") && (!isScopeBuild() || t.id !== "plugins")).map((t) => (
           <button
             key={t.id}
             type="button"
@@ -272,12 +273,12 @@ export function SidePanel({ credits, renderOn = true, capture, focusRender = 0, 
         </section>
       ) : null}
 
-      <section className="pane" id="pane-plugins" role="tabpanel" aria-labelledby="tab-plugins" hidden={pane !== "plugins"}>
+      {!isScopeBuild() ? <section className="pane" id="pane-plugins" role="tabpanel" aria-labelledby="tab-plugins" hidden={pane !== "plugins"}>
         <h3>
           Plugins <small>sandboxed, with permissions</small>
         </h3>
         <PluginsPane {...plugins} />
-      </section>
+      </section> : null}
     </aside>
   );
 }

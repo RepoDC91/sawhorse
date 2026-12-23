@@ -12,6 +12,10 @@ import "./styles/tokens.css";
 import "./styles/app.css";
 import "./styles/drawings.css";
 import { App } from "./App";
+import { isScopeBuild } from "./lib/scopeBuild";
+import "./styles/scope-model.css";
+
+if (isScopeBuild()) document.documentElement.dataset.scopeModel = "true";
 
 // ?theme=dark or ?theme=light forces a theme (screenshots, demos); otherwise follow the OS.
 try {

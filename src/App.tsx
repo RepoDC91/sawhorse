@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { TopBar, type MenuItem } from "./components/TopBar";
 import { DemoBanner } from "./components/DemoBanner";
 import { isWebDemo } from "./lib/site";
+import { defaultDisplayUnits, editorName, isScopeBuild } from "./lib/scopeBuild";
 import { helpLinks, openLink } from "./lib/help";
 import { ToolRail } from "./components/ToolRail";
 import { Viewport, type KernelState, type ViewportPointer } from "./components/Viewport";
@@ -276,7 +277,7 @@ function loadUnits(): UnitSystem {
   } catch {
     /* storage blocked: fall back to the default */
   }
-  return "frac-in";
+  return defaultDisplayUnits();
 }
 
 function saveUnits(u: UnitSystem): void {
@@ -901,7 +902,7 @@ export function App() {
   dirtyRef.current = dirty;
   // Lane 39: in the desktop app the window's title bar shows the same text (src/io/title.ts).
   useEffect(() => {
-    void showTitle(`${dirty ? "• " : ""}${docName ? stem(docName) : "Untitled"} - Sawhorse`);
+    void showTitle(`${dirty ? "• " : ""}${docName ? stem(docName) : "Untitled"} - ${editorName()}`);
   }, [dirty, docName]);
 
   const closeShell = useMemo(() => (isTauri() ? desktopShell() : null), []);
@@ -3477,7 +3478,7 @@ export function App() {
             { label: "Choose…", title: "The unit picker beside the Value Control Box", onSelect: () => setUnitPickerOpen((n) => n + 1) },
           ],
         },
-        { label: "Settings…", title: "The render service (renders are off until one is set and answering)", onSelect: () => setSettingsOpen(true) },
+        ...(!isScopeBuild() ? [{ label: "Settings…", title: "The render service (renders are off until one is set and answering)", onSelect: () => setSettingsOpen(true) }] : []),
       ],
       View: [
         // Lane 12: the model or its drawing sheets.
@@ -3512,7 +3513,7 @@ export function App() {
             ]
           : []),
       ],
-      Plugins: plugins.menu,
+      Plugins: isScopeBuild() ? [] : plugins.menu,
       Tools: [{ label: "Section Plane", title: "Cut the model with a plane (no default key)", checked: toolId === "section", onSelect: () => selectTool("section") }],
       // Lane 67 (#97): the way to the guide, the changelog and the source, in every build; the
       // desktop app opens them in the system's browser (src/lib/help.ts).
@@ -3529,7 +3530,7 @@ export function App() {
   // Render credits (lane 8): the chip and the Render pane share one connection and balance.
   // Lane 15: both appear only when a render service is set (Settings) and answers.
   const gate = useRenderGate();
-  const renderOn = gate.status === "ready";
+  const renderOn = !isScopeBuild() && gate.status === "ready";
   const credits = useCredits(undefined, { baseUrl: gate.url, enabled: renderOn });
   const [renderFocus, setRenderFocus] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);

@@ -1,0 +1,29 @@
+/* Scope Model's neutral shell and indigo/teal identity. Keep the upstream modelling
+   inference colours and geometry styles intact; only the application chrome changes. */
+:root[data-scope-model="true"]{
+  --bg:#f3f4f7; --panel:#ffffff; --rail:#f0f1f5; --fg:#182031;
+  --muted:#566174; --line:#d8dde6;
+  --accent:#4f46d6; --accent-ink:#ffffff; --sel:#4f46d6;
+  --display:var(--body);
+}
+@media (prefers-color-scheme: dark){
+  :root[data-scope-model="true"]:not([data-theme="light"]){
+    --bg:#10131b; --panel:#191d28; --rail:#151923; --fg:#f0f2f6;
+    --muted:#a8b0c1; --line:#323a4b;
+    --accent:#a1abff; --accent-ink:#171b36; --sel:#a1abff;
+  }
+}
+:root[data-scope-model="true"][data-theme="dark"]{
+  --bg:#10131b; --panel:#191d28; --rail:#151923; --fg:#f0f2f6;
+  --muted:#a8b0c1; --line:#323a4b;
+  --accent:#a1abff; --accent-ink:#171b36; --sel:#a1abff;
+}
+[data-scope-model="true"] .brand{
+  font:600 15px/1.2 var(--body); letter-spacing:-.02em; white-space:nowrap;
+}
+[data-scope-model="true"] .brand::before{
+  content:""; width:4px; height:23px; border-radius:4px;
+  background:linear-gradient(180deg,#5b66ff,#17d6c3);
+}
+[data-scope-model="true"] .top{padding:7px 12px;gap:12px}
+[data-scope-model="true"] .menu button{border-radius:6px}

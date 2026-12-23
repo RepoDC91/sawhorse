@@ -12,6 +12,7 @@ import type { Entity, SceneData } from "../kernel/types";
 import { pickFile } from "../io/files";
 import { setPluginTools, type PluginToolId, type ToolDef, type ToolId } from "../lib/tools";
 import type { UnitSystem } from "../lib/units";
+import { isScopeBuild } from "../lib/scopeBuild";
 import { PluginTool } from "../tools/plugin";
 import type { Tool, ToolHost } from "../tools/tool";
 import { PluginManager, permissionLines, type AppBridge, type DialogRequest } from "./manager";
@@ -78,6 +79,8 @@ export function usePlugins({ bridge, toolHost, scene, selection, toolId, units, 
   const version = useSyncExternalStore(manager.subscribe, manager.version);
 
   useEffect(() => {
+    // Scope V1 does not run third-party plugins. Preserve their embedded document data.
+    if (isScopeBuild()) return () => manager.dispose();
     void manager.init();
     // Developer and test hooks (read the state, load a plugin's files for this session, enable
     // one without the dialog). Lane 17: `enable` grants a whole manifest with no consent, so

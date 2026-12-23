@@ -14,6 +14,7 @@
 // which logged a refused connection on every start), and one start asks once: React's
 // development double mount shares the request already on its way.
 import { useCallback, useEffect, useState } from "react";
+import { isScopeBuild } from "../lib/scopeBuild";
 
 /** Where the address typed in Settings is kept (this browser or this desktop app only). */
 export const RENDER_URL_KEY = "sawhorse.renderServiceUrl";
@@ -75,7 +76,7 @@ export function devServiceUrl(): string | null {
 
 /** The address the app uses: the one saved in Settings, else a development build's. */
 export function configuredServiceUrl(): string | null {
-  return storedServiceUrl() ?? devServiceUrl();
+  return isScopeBuild() ? null : storedServiceUrl() ?? devServiceUrl();
 }
 
 /** A plain http(s) address, or the reason it is not one. */
@@ -189,6 +190,7 @@ export function useRenderGate(fetchImpl?: typeof fetch): RenderGate {
     };
   }, [url, asked, fetchImpl]);
   const setUrl = useCallback((next: string | null) => {
+    if (isScopeBuild()) return;
     saveServiceUrl(next);
     // Storage may be blocked: the address still holds for this session.
     setUrlState(storedServiceUrl() ?? ((next ?? "").trim() ? (next ?? "").trim().replace(/\/+$/, "") : devServiceUrl()));

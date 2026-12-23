@@ -6,6 +6,7 @@
 // Checkout and exactly the three pages below (HELP_URLS in src-tauri/device-key/src/lib.rs, a
 // list src/lib/help.test.ts checks against this one). The app's own window never navigates.
 import { openExternal } from "../credits/client";
+import { isScopeBuild } from "./scopeBuild";
 import { isWebDemo, RELEASES_URL, REPO_URL, SITE_URL, sitePage } from "./site";
 
 /** The public site's pages the desktop app opens, whatever base the build was made with. */
@@ -23,6 +24,11 @@ export type HelpLink = "-" | { label: string; url: string; title?: string };
  * User Guide, What's New and Source on GitHub, on the public site and GitHub.
  */
 export function helpLinks(desktop: boolean, demo = isWebDemo()): HelpLink[] {
+  if (isScopeBuild())
+    return [
+      { label: "Modelling guide (Sawhorse)", url: GUIDE_URL },
+      { label: "Engine source and licences", url: "https://github.com/RepoDC91/sawhorse" },
+    ];
   if (desktop)
     return [
       { label: "User Guide", url: GUIDE_URL },

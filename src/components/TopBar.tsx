@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BrandMark } from "./glyphs";
+import { editorName, isScopeBuild } from "../lib/scopeBuild";
 import { BAR_VIEWS, type ViewId } from "../viewport/camera";
 
 // "Plugins" (lane 11) sits after Tools: commands from enabled plugins, and managing them.
@@ -116,9 +117,9 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
 
   return (
     <header className="top">
-      <div className="brand" title="Sawhorse">
-        <BrandMark />
-        Sawhorse
+      <div className="brand" title={isScopeBuild() ? "Scope Model — powered by the Sawhorse engine" : "Sawhorse"}>
+        {!isScopeBuild() && <BrandMark />}
+        {editorName()}
       </div>
       <nav className="menu" aria-label="Menu" ref={navRef}>
         {shown.map((m) => {

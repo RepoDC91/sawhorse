@@ -1,0 +1,86 @@
+#!/usr/bin/env node
+// Verify the standalone production artifact, not the dev server or upstream demo.
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync } from "node:fs";
+import { chromium } from "@playwright/test";
+import { serveSite } from "./serve-site.mjs";
+
+const server = await serveSite({ dir: "dist", port: 5214, prefix: "/" });
+let browser;
+try {
+  browser = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 }, acceptDownloads: true, colorScheme: "light",
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  const errors = [];
+  const foreignRequests = [];
+  const origin = new URL(server.url).origin;
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (["https:", "http:"].includes(url.protocol) && url.origin !== origin) foreignRequests.push(url.origin);
+  });
+  await page.goto(`${server.url}?io=basic&autosave=0`);
+  const vp = page.locator("main.vp");
+  await page.waitForSelector('main.vp[data-kernel="ready"]');
+  assert.match(await page.title(), /Scope Model/);
+  assert.equal(await page.locator(".brand").textContent(), "Scope Model");
+  assert.equal(await page.getByRole("note", { name: "About this demo" }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Plugins", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("tab", { name: "Plugins", exact: true }).count(), 0);
+  assert.ok(await vp.getByText("Units: mm", { exact: true }).isVisible(), "fresh viewer must start in millimetres");
+  const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content");
+  assert.ok(csp.split(";").map((s) => s.trim()).includes("connect-src 'self'"));
+  for (const name of ["LICENSE-MIT", "LICENSE-APACHE", "THIRD-PARTY.md", "SCOPE-MODEL.txt"]) {
+    assert.ok((await page.request.get(`${server.url}licenses/${name}`)).ok(), `missing ${name}`);
+  }
+
+  async function typeLine(text) {
+    await page.keyboard.type(text);
+    await page.keyboard.press("Enter");
+  }
+  async function menu(top, item) {
+    await page.getByRole("button", { name: top, exact: true }).click();
+    await page.getByRole("menuitem", { name: new RegExp(`^${item}`) }).first().click();
+  }
+  async function assertBox() {
+    await page.waitForSelector('main.vp[data-objects="1"][data-watertight="true"]');
+    assert.ok(Math.abs(Number(await vp.getAttribute("data-volume")) - 0.001) < 1e-8, "expected a 200 x 100 x 50 mm solid");
+  }
+
+  await page.mouse.move(1, 1);
+  await page.keyboard.press("r");
+  await typeLine("200,100");
+  await page.waitForSelector('main.vp[data-triangles="2"]');
+  await page.keyboard.press("p");
+  await typeLine("50");
+  await page.locator("#hint").filter({ hasText: "Extruded" }).waitFor();
+  await assertBox();
+  mkdirSync("scope-smoke", { recursive: true });
+  await page.screenshot({ path: "scope-smoke/metric-box.png" });
+
+  const [download] = await Promise.all([page.waitForEvent("download"), page.keyboard.press("Control+s")]);
+  const saved = readFileSync(await download.path());
+  assert.ok(download.suggestedFilename().endsWith(".shz") && saved.length > 100);
+  await menu("File", "New");
+  await page.waitForSelector('main.vp[data-objects="0"]');
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), menu("File", "Open")]);
+  await chooser.setFiles({ name: download.suggestedFilename(), mimeType: "application/octet-stream", buffer: saved });
+  await assertBox();
+
+  // A separate dark browser context also starts in Scope's metric mode.
+  const dark = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+  const darkPage = await dark.newPage();
+  await darkPage.goto(`${server.url}?autosave=0`);
+  await darkPage.waitForSelector('main.vp[data-kernel="ready"]');
+  await darkPage.screenshot({ path: "scope-smoke/dark.png" });
+  await dark.close();
+  assert.deepEqual(errors, []);
+  assert.deepEqual(foreignRequests, []);
+  console.log("Scope smoke passed: brand, metric default, WASM, closed solid, native save/open, local-only network, dark appearance.");
+} finally {
+  await browser?.close();
+  await server.close();
+}
