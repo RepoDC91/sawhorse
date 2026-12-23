@@ -3,9 +3,10 @@
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
-import { serveSite } from "./serve-site.mjs";
+import { createScopeHost } from "./scope-host.mjs";
 
-const server = await serveSite({ dir: "dist", port: 5214, prefix: "/" });
+const listener = await createScopeHost({ dir: "dist", port: 0, host: "127.0.0.1", ancestors: "https://model.scope.cloud" });
+const server = { url: `http://127.0.0.1:${listener.port}/`, close: listener.close };
 let browser;
 try {
   browser = await chromium.launch({ channel: process.env.PW_CHANNEL || undefined });
@@ -22,7 +23,8 @@ try {
     const url = new URL(request.url());
     if (["https:", "http:"].includes(url.protocol) && url.origin !== origin) foreignRequests.push(url.origin);
   });
-  await page.goto(`${server.url}?io=basic&autosave=0`);
+  const response = await page.goto(`${server.url}?io=basic&autosave=0`);
+  assert.equal(response.headers()["content-security-policy"], "frame-ancestors https://model.scope.cloud");
   const vp = page.locator("main.vp");
   await page.waitForSelector('main.vp[data-kernel="ready"]');
   assert.match(await page.title(), /Scope Model/);

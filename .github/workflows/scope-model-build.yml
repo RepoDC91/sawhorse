@@ -38,6 +38,8 @@ jobs:
         run: node scripts/build-scope.mjs
       - name: Frontend regressions
         run: npm test
+      - name: Static hosting security checks
+        run: node --test scripts/scope-host.test.mjs
       - name: Install Chromium
         timeout-minutes: 20
         run: npx playwright install --with-deps chromium
@@ -54,3 +56,30 @@ jobs:
           name: scope-model-runtime
           path: dist/
           if-no-files-found: error
+
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the Railway container
+        run: docker build --tag scope-model-ci .
+      - name: Verify the container HTTP boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --rm --name scope-model-ci -p 127.0.0.1:8080:8080 scope-model-ci
+          trap 'docker logs scope-model-ci; docker stop scope-model-ci' EXIT
+          for i in {1..30}; do
+            if curl --silent --fail http://127.0.0.1:8080/healthz; then break; fi
+            sleep 1
+          done
+          test "$(curl --silent --fail http://127.0.0.1:8080/healthz)" = ok
+          curl --silent --fail --dump-header headers.txt http://127.0.0.1:8080/ --output index.html
+          grep -F 'Scope Model' index.html
+          grep -iF 'Content-Security-Policy: frame-ancestors https://model.scope.cloud' headers.txt
+          grep -iF 'X-Content-Type-Options: nosniff' headers.txt
+          wasm="$(docker exec scope-model-ci find /app/dist -name '*.wasm' -type f | head -n 1)"
+          test -n "$wasm"
+          curl --silent --fail --head "http://127.0.0.1:8080${wasm#/app/dist}" | grep -iF 'Content-Type: application/wasm'
+          test "$(docker exec scope-model-ci id -u)" != 0

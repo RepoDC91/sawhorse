@@ -39,3 +39,24 @@ customer release use a dedicated origin separate from other apps, server-enforce
 project authorisation, per-workspace/file persistence and recovery isolation, a
 validated two-way host bridge, and an HTTP CSP frame-ancestors allowlist for the actual
 Scope shell. Do not enable external renders or plugins without explicit review.
+
+## Railway preview deployment (separate service)
+
+The root multi-stage Dockerfile builds and serves only the Scope browser runtime.
+The final image runs as an unprivileged user with a read-only HTTP interface.
+The service honours Railway's PORT variable and provides GET /healthz.
+It needs no database, volume, credentials, or runtime API.
+
+Create a **new** Railway service from RepoDC91/sawhorse, branch scope-model-v1,
+root directory /, using the root Dockerfile. Set the HTTP health check to /healthz.
+Do not change the existing scope-model-runtime service or editor.model.scope.cloud.
+Generate a Railway preview URL first; verify before configuring the separate proposed
+custom domain sawhorse.model.scope.cloud. The default HTTP frame-ancestors
+allowlist is exactly https://model.scope.cloud. For a Base44 branch preview, add
+only its explicitly verified HTTPS ancestor origins via SCOPE_FRAME_ANCESTORS
+(comma-separated, no paths, wildcards, or credentials); remove preview origins
+before the customer release. The browser bundle also retains its local-only CSP.
+
+The CI build, host security tests, browser smoke and container checks are required
+before switching the Base44 preview to the new service. Do not transmit project
+data or credentials during this local-file-only preview.
