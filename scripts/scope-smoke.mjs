@@ -27,6 +27,7 @@ try {
   assert.equal(response.headers()["content-security-policy"], "frame-ancestors https://model.scope.cloud");
   const vp = page.locator("main.vp");
   await page.waitForSelector('main.vp[data-kernel="ready"]');
+  await page.waitForSelector('main.vp[data-view="iso"][data-projection="parallel"]');
   assert.match(await page.title(), /Scope Model/);
   assert.equal(await page.locator(".brand").textContent(), "Scope Model");
   assert.equal(await page.getByRole("note", { name: "About this demo" }).count(), 0);
@@ -92,7 +93,7 @@ try {
     if (request.href === parentUrl) {
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><script>window.addEventListener("message", e => { if (e.origin === "${editorOrigin}" && e.source === document.getElementById("editor").contentWindow && e.data?.type === "scope.model.workspace.ready.v1") document.body.dataset.ready = "true"; });</script><iframe id="editor" style="width:100%;height:780px;border:0" src="${editorOrigin}/?embed=scope&theme=light&autosave=0"></iframe>`,
+        body: `<!doctype html><script>window.addEventListener("message", e => { if (e.origin === "${editorOrigin}" && e.source === document.getElementById("editor").contentWindow && e.data?.type === "scope.model.workspace.ready.v1") document.body.dataset.ready = "true"; });</script><iframe id="editor" style="width:100%;height:780px;border:0" src="${editorOrigin}/?embed=scope&theme=light&autosave=0&view=persp"></iframe>`,
       });
     }
     if (request.origin !== editorOrigin) return route.abort();
@@ -108,6 +109,14 @@ try {
   await frame.locator('main.vp[data-kernel="ready"]').waitFor();
   assert.equal(await frame.locator(".brand").count(), 0);
   assert.equal(await frame.locator("html").getAttribute("data-scope-workspace"), "true");
+  await frame.locator('main.vp[data-view="persp"][data-projection="perspective"]').waitFor();
+  assert.equal(await frame.getByRole("button", { name: "Persp", exact: true }).getAttribute("aria-pressed"), "true");
+  await frame.getByRole("button", { name: "Iso", exact: true }).click();
+  await frame.locator('main.vp[data-view="iso"][data-projection="parallel"]').waitFor();
+  await frame.getByRole("button", { name: "File", exact: true }).click();
+  await frame.getByRole("menuitem", { name: /^New/ }).first().click();
+  await frame.locator('main.vp[data-view="persp"][data-projection="perspective"]').waitFor();
+
   await frame.getByRole("button", { name: "Hide properties panels" }).click();
   assert.equal(await frame.getByRole("complementary", { name: "Panels" }).isVisible(), false);
   await frame.getByRole("button", { name: "Show properties panels" }).click();
@@ -164,7 +173,7 @@ try {
   await embeddedContext.close();
   assert.deepEqual(errors, []);
   assert.deepEqual(foreignRequests, []);
-  console.log("Scope smoke passed: brand, metric default, WASM, closed solid, native save/open, local-only network, dark appearance.");
+  console.log("Scope smoke passed: brand, metric default, startup perspective, WASM, closed solid, native save/open, local-only network, dark appearance.");
 } finally {
   await browser?.close();
   await server.close();
