@@ -314,6 +314,45 @@ try {
   await option("pan").click();
   await frame.locator('.scope-tool-options[data-active-tool="pan"]').waitFor();
   await choose("select");
+  // Re-click every active rail tool to return to Select and remove its options.
+  const rail = frame.locator(".scope-adaptive-rail");
+  const panel = frame.getByRole("complementary", { name: "Panels" });
+  for (const id of ["erase","line","rect","circle","arc","pushpull","move","rotate","scale","offset","follow","tape","dim","paint","section","orbit","pan"]) {
+    await choose(id);
+    if (id === "paint") {
+      await panel.waitFor();
+      await frame.locator('#tab-materials[aria-selected="true"]').waitFor();
+    }
+    await rail.locator(`.tool[data-tool="${id}"]`).click();
+    await rail.locator('.tool[data-tool="select"][aria-pressed="true"]').waitFor();
+    await dock.locator('[data-tool-option]').first().waitFor({state:"detached"});
+    if (id === "paint") await panel.waitFor({state:"hidden"});
+  }
+  // Paint must reopen the Materials pane even with a previously chosen swatch.
+  await choose("paint");
+  await panel.waitFor();
+  await frame.locator('#tab-materials[aria-selected="true"]').waitFor();
+  const swatches = frame.getByRole("listbox", {name:"Material library"});
+  await swatches.getByRole("option").first().click();
+  await rail.locator('.tool[data-tool="paint"]').click();
+  await rail.locator('.tool[data-tool="select"][aria-pressed="true"]').waitFor();
+  await panel.waitFor({state:"hidden"});
+  await choose("paint");
+  await panel.waitFor();
+  await frame.locator('#tab-materials[aria-selected="true"]').waitFor();
+  // If the user manually changes the right-hand panel, don't close unrelated properties.
+  await frame.locator("#tab-outliner").click();
+  await frame.locator('#tab-outliner[aria-selected="true"]').waitFor();
+  await rail.locator('.tool[data-tool="paint"]').click();
+  await rail.locator('.tool[data-tool="select"][aria-pressed="true"]').waitFor();
+  assert.equal(await panel.isVisible(),true);
+  // Keyboard repeat remains a variant shortcut rather than a button toggle.
+  await embedded.keyboard.press("r");
+  await frame.locator('.scope-tool-options[data-active-tool="rect"]').waitFor();
+  await embedded.keyboard.press("r");
+  await dock.locator('[data-tool-option="rotated"][aria-pressed="true"]').waitFor();
+  await embedded.keyboard.press("Space");
+  await rail.locator('.tool[data-tool="select"][aria-pressed="true"]').waitFor();
   assert.equal(await frame.locator("#vcb").count(),1);
   assert.deepEqual(embeddedErrors, []);
   await embedded.screenshot({path:"scope-smoke/embedded-dark.png"});

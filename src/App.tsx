@@ -2074,6 +2074,25 @@ export function App() {
   );
   selectToolRef.current = selectTool;
 
+  // A second rail click exits the current tool; keyboard repeat shortcuts (R/C/A)
+  // and explicit menu/context actions still use selectTool directly.
+  const selectRailTool = (id: ToolId) => {
+    if (isScopeWorkspace() && modeRef.current === "model") {
+      if (id === toolIdRef.current) {
+        if (id === "select") return;
+        selectTool("select");
+        // Do not hide a different properties tab the user has intentionally opened.
+        if (id === "paint" && pane === "materials") setScopePanelsOpen(false);
+        return;
+      }
+      selectTool(id);
+      // The rail always brings Materials forward, even with a material already selected.
+      if (id === "paint" && activeMatRef.current) setFocusMaterials(n => n + 1);
+      return;
+    }
+    selectTool(id);
+  };
+
 
   /** A swatch image: a library texture (fetched when the Materials pane first shows it) or
    * an image the model holds (sent once by the worker). */
@@ -3715,7 +3734,7 @@ export function App() {
           togglePanels: () => setScopePanelsOpen((value) => !value),
         } : undefined}
       />
-      <ToolRail active={toolId} onSelect={selectTool} plugins={plugins.toolDefs} adaptive={isScopeWorkspace() && mode === "model"} compact={scopeCompactTools} />
+      <ToolRail active={toolId} onSelect={selectRailTool} plugins={plugins.toolDefs} adaptive={isScopeWorkspace() && mode === "model"} compact={scopeCompactTools} />
       <SceneTabs
         scenes={st?.scenes ?? []}
         active={activeScene}
