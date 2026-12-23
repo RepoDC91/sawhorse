@@ -350,6 +350,12 @@ function notRebuilt(info: RestartInfo): string {
   return friendlyError(`The kernel stopped (${friendlyError(info.reason)}) and the model could not be rebuilt: ${friendlyError(info.error ?? "")}`);
 }
 
+// Scope can choose the startup camera through its frozen embed URL. Other hosts keep
+// their existing isometric default; opening an existing model or scene retains its camera workflow.
+function defaultDocumentView(): ViewId {
+  return isScopeWorkspace() && new URLSearchParams(window.location.search).get("view") === "persp" ? "persp" : "iso";
+}
+
 export function App() {
   const [toolId, setToolId] = useState<ToolId>("select");
   const tool = toolById(toolId);
@@ -464,11 +470,11 @@ export function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   // Camera: the requested standard view (re-applied when viewSeq changes), the projection,
   // zoom-extents requests, and what the camera actually shows (null after an orbit).
-  const [view, setViewState] = useState<ViewId>("iso");
+  const [view, setViewState] = useState<ViewId>(defaultDocumentView);
   const [viewSeq, setViewSeq] = useState(0);
-  const [projection, setProjection] = useState<Projection>("parallel");
+  const [projection, setProjection] = useState<Projection>(() => projectionForView(defaultDocumentView()));
   const [fitSeq, setFitSeq] = useState(0);
-  const [camView, setCamView] = useState<ViewId | null>("iso");
+  const [camView, setCamView] = useState<ViewId | null>(defaultDocumentView);
   const setView = useCallback((v: ViewId) => {
     setViewState(v);
     setViewSeq((n) => n + 1);
@@ -1090,7 +1096,7 @@ export function App() {
         setReport({ title: `Opened ${f.name}: an empty model`, lines: notes });
         setSelection([]);
         afterHistoryRef.current();
-        setView("iso");
+        setView(defaultDocumentView());
         return;
       }
       const kernelNotes = r.outcome.kind === "imported" ? r.outcome.notes : [];
@@ -1213,7 +1219,7 @@ export function App() {
       setReport(null);
       setSelection([]);
       afterHistoryRef.current();
-      setView("iso");
+      setView(defaultDocumentView());
     }
   }, [run, confirmDiscard, markClean]);
 
@@ -1450,7 +1456,7 @@ export function App() {
       live.current.selection = [];
       setSelection([]);
       setHover(null);
-      setView("iso");
+      setView(defaultDocumentView());
     };
     // Lane 16: when the kernel had to be restarted (it failed, hung or was cancelled), show
     // the document rebuilt from its log and say so.
