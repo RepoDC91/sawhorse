@@ -117,6 +117,38 @@ try {
   await frame.getByRole("menuitem", { name: /^New/ }).first().click();
   await frame.locator('main.vp[data-view="persp"][data-projection="perspective"]').waitFor();
 
+  // Every core tool fits, at ordinary, tall, short and narrow window sizes.
+  async function assertRailFits(width, height, expectedColumns) {
+    await embedded.locator("#editor").evaluate((el, size) => {
+      el.style.width = size.width + "px"; el.style.height = size.height + "px";
+    }, {width, height});
+    if (expectedColumns) await frame.locator(`.scope-adaptive-rail[data-columns="${expectedColumns}"]`).waitFor();
+    const palette = frame.locator(".scope-adaptive-rail");
+    // Allow the ResizeObserver to settle after changing iframe dimensions.
+    await palette.evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const result = await palette.evaluate(el => {
+      const bounds = el.getBoundingClientRect();
+      const tools = [...el.querySelectorAll(".tool")];
+      return { count: tools.length, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight, scrollWidth: el.scrollWidth, clientWidth: el.clientWidth,
+        allInside: tools.every(tool => {
+          const r = tool.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top >= bounds.top - 1 && r.bottom <= bounds.bottom + 1 && r.left >= bounds.left - 1 && r.right <= bounds.right + 1;
+        }) };
+    });
+    assert.equal(result.count, 18);
+    assert.ok(result.allInside && result.scrollHeight <= result.clientHeight + 1 && result.scrollWidth <= result.clientWidth + 1, JSON.stringify({width,height,...result}));
+  }
+  await assertRailFits(1440, 780, 2);
+  await assertRailFits(1440, 1100, 1);
+  await assertRailFits(1440, 560, 2);
+  await assertRailFits(700, 780);
+  await assertRailFits(1440, 780, 2);
+  assert.equal(await frame.getByRole("button", { name: "Undo", exact: true }).isDisabled(), true);
+  assert.equal(await frame.getByRole("button", { name: "Redo", exact: true }).isDisabled(), true);
+  await frame.getByRole("button", { name: "Fit model to view", exact: true }).click();
+  await frame.getByRole("button", { name: "Rectangle", exact: true }).click();
+  assert.equal(await frame.getByRole("button", { name: "Rectangle", exact: true }).getAttribute("aria-pressed"), "true");
+  await frame.getByRole("button", { name: "Select", exact: true }).click();
+
   await frame.getByRole("button", { name: "Hide properties panels" }).click();
   assert.equal(await frame.getByRole("complementary", { name: "Panels" }).isVisible(), false);
   await frame.getByRole("button", { name: "Show properties panels" }).click();
@@ -168,6 +200,18 @@ try {
   assert.equal(reopened.ok,true);
   await frame.locator('main.vp[data-objects="1"][data-watertight="true"]').waitFor();
   assert.notEqual(reopened.documentId,opened.documentId);
+  // Explicitly create an edit before exercising the actual model history.
+  await frame.getByRole("button", { name: "File", exact: true }).click();
+  await frame.getByRole("menuitem", { name: /^New/ }).first().click();
+  await frame.locator('main.vp[data-objects="0"][data-triangles="0"]').waitFor();
+  await frame.getByRole("button", { name: "Rectangle", exact: true }).click();
+  await embedded.keyboard.type("200,100");
+  await embedded.keyboard.press("Enter");
+  await frame.locator('main.vp[data-triangles="2"][data-can-undo="true"]').waitFor();
+  await frame.getByRole("button", { name: "Undo", exact: true }).click();
+  await frame.locator('main.vp[data-triangles="0"][data-can-redo="true"]').waitFor();
+  await frame.getByRole("button", { name: "Redo", exact: true }).click();
+  await frame.locator('main.vp[data-triangles="2"][data-can-undo="true"]').waitFor();
   assert.deepEqual(embeddedErrors, []);
   await embedded.screenshot({path:"scope-smoke/embedded-dark.png"});
   await embeddedContext.close();

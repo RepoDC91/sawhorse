@@ -39,7 +39,7 @@ export interface TopBarProps {
   onCredits?: () => void;
   /** Drop-down contents by menu name; a menu without an entry is not in the bar (lane 67). */
   menus?: Partial<Record<string, MenuItem[]>>;
-  workspaceLayout?: { compactTools: boolean; panelsOpen: boolean; toggleTools: () => void; togglePanels: () => void };
+  workspaceLayout?: { compactTools: boolean; panelsOpen: boolean; toggleTools: () => void; togglePanels: () => void; canUndo: boolean; canRedo: boolean; undo: () => void; redo: () => void; fit: () => void };
 }
 
 function Entry({ item: it, sub, setSub, close }: { item: MenuItem; sub: string | null; setSub: (s: string | null) => void; close: () => void }) {
@@ -144,6 +144,16 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
           );
         })}
       </nav>
+      {workspaceLayout && (
+        <div className="scope-quick-actions" role="group" aria-label="Model history">
+          <button type="button" aria-label="Undo" title="Undo (Ctrl/⌘+Z)" disabled={!workspaceLayout.canUndo} onClick={workspaceLayout.undo}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h9a6 6 0 0 1 0 12h-2"/></svg>
+          </button>
+          <button type="button" aria-label="Redo" title="Redo" disabled={!workspaceLayout.canRedo} onClick={workspaceLayout.redo}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5m5 5h-9a6 6 0 0 0 0 12h2"/></svg>
+          </button>
+        </div>
+      )}
       <div className="spacer"></div>
       <div className="views" role="group" aria-label="Views">
         {BAR_VIEWS.map((v) => (
@@ -154,6 +164,9 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
       </div>
       {workspaceLayout && (
         <div className="scope-layout-controls" role="group" aria-label="Workspace layout">
+          <button type="button" aria-label="Fit model to view" title="Fit model to view (Shift+Z)" onClick={workspaceLayout.fit}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/><rect x="8" y="8" width="8" height="8" rx="1"/></svg>
+          </button>
           <button type="button" aria-label={workspaceLayout.compactTools ? "Expand modelling toolbar" : "Compact modelling toolbar"} title={workspaceLayout.compactTools ? "Expand modelling toolbar" : "Compact modelling toolbar"} aria-pressed={workspaceLayout.compactTools} onClick={workspaceLayout.toggleTools}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg>
           </button>

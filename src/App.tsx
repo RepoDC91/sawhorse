@@ -3663,11 +3663,16 @@ export function App() {
         workspaceLayout={isScopeWorkspace() && mode === "model" ? {
           compactTools: scopeCompactTools,
           panelsOpen: scopePanelsOpen,
+          canUndo: Boolean(st?.can_undo) && busySince === null,
+          canRedo: Boolean(st?.can_redo) && busySince === null,
+          undo: () => void undo(),
+          redo: () => void redo(),
+          fit: zoomExtents,
           toggleTools: () => setScopeCompactTools((value) => !value),
           togglePanels: () => setScopePanelsOpen((value) => !value),
         } : undefined}
       />
-      <ToolRail active={toolId} onSelect={selectTool} plugins={plugins.toolDefs} />
+      <ToolRail active={toolId} onSelect={selectTool} plugins={plugins.toolDefs} adaptive={isScopeWorkspace() && mode === "model"} compact={scopeCompactTools} />
       <SceneTabs
         scenes={st?.scenes ?? []}
         active={activeScene}

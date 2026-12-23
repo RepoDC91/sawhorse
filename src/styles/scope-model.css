@@ -49,15 +49,30 @@
 [data-scope-workspace="true"] .app.scope-compact-tools:not(.sheets-mode)>.rail .tool small{display:none}
 [data-scope-workspace="true"] .app.scope-compact-tools:not(.sheets-mode)>.rail .tool{height:33px;width:38px}
 [data-scope-workspace="true"] .app.scope-panels-hidden:not(.sheets-mode)>.side{display:none}
+/* The fixed palette reflows grouped tools into columns instead of scrolling. */
+[data-scope-workspace="true"] .scope-adaptive-rail{--scope-cell-width:48px;gap:2px;padding:6px 5px;min-height:0;overflow:hidden}
+[data-scope-workspace="true"] .scope-adaptive-rail .grp{display:grid;grid-template-columns:repeat(var(--scope-columns,2),var(--scope-cell-width));width:auto;gap:2px;padding:3px 0;flex:none}
+[data-scope-workspace="true"] .scope-adaptive-rail .tool{width:var(--scope-cell-width);height:var(--scope-tool-height,43px);min-width:0;padding:2px;gap:2px}
+[data-scope-workspace="true"] .scope-adaptive-rail .tool:focus-visible{outline-offset:-2px}
+[data-scope-workspace="true"] .scope-adaptive-rail[data-dense="true"] .tool svg{width:17px;height:17px}
+[data-scope-workspace="true"] .scope-adaptive-rail[data-dense="true"] .tool small{font-size:8px}
+[data-scope-workspace="true"] .scope-adaptive-rail[data-dense="true"] .tool kbd{font-size:8px;top:1px;right:2px}
+[data-scope-workspace="true"] .app.scope-compact-tools:not(.sheets-mode)>.scope-adaptive-rail{--scope-cell-width:36px}
+[data-scope-workspace="true"] .app.scope-compact-tools:not(.sheets-mode)>.scope-adaptive-rail .tool{width:var(--scope-cell-width);height:var(--scope-tool-height,33px)}
+[data-scope-workspace="true"] .scope-quick-actions{display:flex;gap:2px;align-items:center;padding-left:7px;border-left:1px solid var(--line)}
+[data-scope-workspace="true"] .scope-quick-actions button{display:grid;place-items:center;width:30px;height:30px;color:var(--muted);border-radius:7px}
+[data-scope-workspace="true"] .scope-quick-actions button:hover:not(:disabled){background:var(--rail);color:var(--fg)}
+[data-scope-workspace="true"] .scope-quick-actions button:disabled{opacity:.35;cursor:default}
+[data-scope-workspace="true"] .scope-quick-actions svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
 @media (min-width:861px){
-  [data-scope-workspace="true"] .app:not(.sheets-mode){min-height:0;grid-template-columns:64px minmax(0,1fr) auto}
-  [data-scope-workspace="true"] .app:not(.sheets-mode)>.rail{padding:6px 5px}
-  [data-scope-workspace="true"] .app:not(.sheets-mode)>.rail .tool{width:48px;height:43px}
-  [data-scope-workspace="true"] .app.scope-compact-tools:not(.sheets-mode){grid-template-columns:48px minmax(0,1fr) auto}
-  [data-scope-workspace="true"] .app.scope-compact-tools:not(.sheets-mode)>.rail .tool{width:36px;height:33px}
-  [data-scope-workspace="true"] .app.scope-panels-hidden:not(.sheets-mode){grid-template-columns:64px minmax(0,1fr);grid-template-areas:"top top" "rail scenes" "rail vp" "vcb vcb"}
-  [data-scope-workspace="true"] .app.scope-panels-hidden.scope-compact-tools:not(.sheets-mode){grid-template-columns:48px minmax(0,1fr)}
+  [data-scope-workspace="true"] .app:not(.sheets-mode){min-height:0;grid-template-columns:max-content minmax(0,1fr) auto}
+  [data-scope-workspace="true"] .app:not(.sheets-mode)>.scope-adaptive-rail{width:max-content;align-items:stretch}
+  [data-scope-workspace="true"] .app.scope-panels-hidden:not(.sheets-mode){grid-template-columns:max-content minmax(0,1fr);grid-template-areas:"top top" "rail scenes" "rail vp" "vcb vcb"}
 }
 @media (max-width:860px){
   [data-scope-workspace="true"] .app.scope-panels-hidden:not(.sheets-mode){grid-template-rows:auto auto auto 440px auto;grid-template-areas:"top" "rail" "scenes" "vp" "vcb"}
+  [data-scope-workspace="true"] .scope-adaptive-rail{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(44px,1fr));gap:2px;align-items:center}
+  [data-scope-workspace="true"] .scope-adaptive-rail .grp{display:contents}
+  [data-scope-workspace="true"] .app:not(.sheets-mode)>.scope-adaptive-rail .tool{width:100%;height:40px}
+  [data-scope-workspace="true"] .app.scope-compact-tools:not(.sheets-mode)>.scope-adaptive-rail .tool{width:100%;height:33px}
 }
