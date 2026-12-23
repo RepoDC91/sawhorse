@@ -3793,6 +3793,7 @@ export function App() {
           />
         ) : undefined}
         toolActions={scopeToolDock ? <ToolOptions tool={toolId} label={tool.label} groups={workspaceGroups} disabled={kernelState !== "ready" || busySince !== null} onAction={runWorkspaceAction} valueSlot={setScopeValueSlot} /> : undefined}
+        onOrient={scopeToolDock ? setView : undefined}
         onPointer={onPointer}
         onCamera={(v, p) => {
           setCamView(v);

@@ -30,6 +30,7 @@ try {
   await page.waitForSelector('main.vp[data-view="iso"][data-projection="parallel"]');
   assert.match(await page.title(), /Scope Model/);
   assert.equal(await page.locator(".brand").textContent(), "Scope Model");
+  assert.equal(await page.getByRole("group", {name:"Camera orientation"}).count(),0);
   assert.equal(await page.getByRole("note", { name: "About this demo" }).count(), 0);
   assert.equal(await page.getByRole("button", { name: "Plugins", exact: true }).count(), 0);
   assert.equal(await page.getByRole("tab", { name: "Plugins", exact: true }).count(), 0);
@@ -111,6 +112,43 @@ try {
   assert.equal(await frame.locator("html").getAttribute("data-scope-workspace"), "true");
   await frame.locator('main.vp[data-view="persp"][data-projection="perspective"]').waitFor();
   assert.equal(await frame.getByRole("button", { name: "Persp", exact: true }).getAttribute("aria-pressed"), "true");
+  // The compass is a projection of the real camera and its face buttons use real views.
+  const compass = frame.getByRole("group", {name:"Camera orientation"});
+  await compass.waitFor();
+  const facesOf = () => compass.locator("[data-cube-face]").evaluateAll(els=>els.map(el=>el.dataset.cubeFace).sort());
+  const setCompass = async id => {
+    await compass.getByRole("button",{name:"Choose orientation view"}).click();
+    await compass.locator(`[data-orient-view="${id}"]`).click();
+    await frame.locator(`main.vp[data-view="${id}"]`).waitFor();
+    await frame.locator(`.scope-orientation[data-orientation-view="${id}"]`).waitFor();
+  };
+  assert.deepEqual(await facesOf(), ["front","left","top"]);
+  await compass.locator('[data-cube-face="front"] polygon').click();
+  await frame.locator('main.vp[data-view="front"][data-projection="parallel"]').waitFor();
+  await frame.locator('.scope-orientation[data-orientation-view="front"]').waitFor();
+  assert.deepEqual(await facesOf(), ["front"]);
+  for(const id of ["back","left","right","bottom","top"]){
+    await setCompass(id);
+    assert.deepEqual(await facesOf(), [id]);
+    assert.equal(await frame.locator("main.vp").getAttribute("data-projection"),"parallel");
+  }
+  await setCompass("iso");
+  assert.deepEqual(await facesOf(), ["front","left","top"]);
+  await setCompass("persp");
+  assert.equal(await frame.locator("main.vp").getAttribute("data-projection"),"perspective");
+  const compassGeometry = () => compass.locator("[data-cube-face] polygon").evaluateAll(els=>els.map(el=>el.getAttribute("points")).join("|"));
+  const beforeOrbit = await compassGeometry();
+  const canvasBounds = await frame.locator("#cv").boundingBox();
+  await embedded.mouse.move(canvasBounds.x+canvasBounds.width/2,canvasBounds.y+canvasBounds.height/2);
+  await embedded.mouse.down({button:"middle"});
+  await embedded.mouse.move(canvasBounds.x+canvasBounds.width/2+90,canvasBounds.y+canvasBounds.height/2+35,{steps:8});
+  await embedded.mouse.up({button:"middle"});
+  await frame.locator('main.vp[data-view="custom"]').waitFor();
+  await frame.locator('.scope-orientation[data-orientation-view="custom"]').waitFor();
+  assert.notEqual(await compassGeometry(),beforeOrbit);
+  await setCompass("persp");
+  await embedded.screenshot({path:"scope-smoke/orientation-cube.png"});
+
   await frame.getByRole("button", { name: "Iso", exact: true }).click();
   await frame.locator('main.vp[data-view="iso"][data-projection="parallel"]').waitFor();
   await frame.getByRole("button", { name: "File", exact: true }).click();
@@ -215,6 +253,10 @@ try {
   await frame.locator('main.vp[data-triangles="0"][data-can-redo="true"]').waitFor();
   await frame.getByRole("button", { name: "Redo", exact: true }).click();
   await frame.locator('main.vp[data-triangles="2"][data-can-undo="true"]').waitFor();
+  const hashBeforeOrient = await frame.locator("main.vp").getAttribute("data-hash");
+  await setCompass("bottom");
+  await setCompass("persp");
+  assert.equal(await frame.locator("main.vp").getAttribute("data-hash"),hashBeforeOrient);
   // Selection actions are genuinely context-sensitive and dispatch existing tools.
   // Top view + fit puts the interior of the existing rectangle well away from its edges.
   await frame.getByRole("button", { name: "Top", exact: true }).click();

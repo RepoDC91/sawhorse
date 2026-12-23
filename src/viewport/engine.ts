@@ -25,6 +25,7 @@ import { fullStyle, sunDirection, type FullStyle } from "../lib/looks";
 import { TextureCache, edgeInk, edgeSets, gridTones, endpointSegments, extendedSegments, faceMode, makeBackdrop, profileSegments, rgbCss, setBackdrop, toneWeights, type EdgeSets } from "./looks";
 import type { UnitSystem } from "../lib/units";
 import { CameraController, type NavMode } from "./controls";
+import type { CameraBasis } from "./orientation";
 import {
   AXIS_COLORS,
   PERSPECTIVE_FOV_DEG,
@@ -1663,6 +1664,16 @@ varying float vOwnerState;`,
       }
     }
     return new Uint8Array();
+  }
+
+  /** World-space basis of the rendered camera, independent of its position and zoom. */
+  orientationBasis(): CameraBasis {
+    const q = this.camera.quaternion;
+    const vector = (x: number, y: number, z: number): Vec3 => {
+      const v = new THREE.Vector3(x,y,z).applyQuaternion(q);
+      return [v.x,v.y,v.z];
+    };
+    return {right:vector(1,0,0),up:vector(0,1,0),back:vector(0,0,1)};
   }
 
   /** A compact description of the camera (tests and captures watch it change). */

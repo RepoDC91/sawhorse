@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { OrientationCube } from "./OrientationCube";
 import type { MeshData, MeshPart } from "../kernel/types";
 import type { Vec3 } from "../lib/edit";
 import { INFERENCE_STYLES, LEGEND_KINDS, type InferenceKind } from "../lib/inferenceStyle";
@@ -74,6 +75,8 @@ export interface ViewportProps {
   busy?: boolean;
   /** Number of selected entities (a data attribute for tests). */
   selectionCount?: number;
+  /** Optional interactive camera compass for embedded Scope Model. */
+  onOrient?: (view: ViewId) => void;
   /** Optional embedded Scope selection controls. */
   selectionActions?: ReactNode;
   /** Stable dock for the active tool's Scope controls and precision input. */
@@ -336,6 +339,7 @@ export function Viewport(props: ViewportProps) {
           </div>
         </>
       ) : null}
+      {props.onOrient && engine ? <OrientationCube basis={engine.orientationBasis()} view={camAttr.view} projection={camAttr.projection} onView={props.onOrient} /> : null}
       {!nav?.mode ? props.selectionActions : null}
       {props.toolActions}
       <div className="legend">
