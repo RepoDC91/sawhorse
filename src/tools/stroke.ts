@@ -109,6 +109,11 @@ export abstract class StrokeTool extends Tool {
     return this.start() !== null;
   }
 
+  workspaceOptions() {
+    const started = this.start() !== null;
+    return [this.workspaceAxes(started ? "Axis" : "Plane", started ? this.lock.lock?.kind ?? null : this.prefer)];
+  }
+
   onKey(e: KeyboardEvent): boolean {
     const s = this.start();
     if (!s && PLANE_KEYS[e.key]) {

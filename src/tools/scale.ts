@@ -168,6 +168,7 @@ export class ScaleTool extends Tool {
   private g: Gesture | null = null;
   private fresh = false;
   private uniform = false;
+  private workspaceUniform = false;
   private aboutCentre = false;
   /** The last scale, and the step key right after it (#84: a typed value redoes it only while
    * the model is still there). */
@@ -214,6 +215,22 @@ export class ScaleTool extends Tool {
     const a = dir.map(Math.abs);
     const kind = a[0] > 1 - 1e-12 ? "axis-x" : a[1] > 1 - 1e-12 ? "axis-y" : a[2] > 1 - 1e-12 ? "axis-z" : "parallel";
     return { start: g.grip.at, lock: { dir, kind }, grid: false };
+  }
+
+  workspaceOptions() {
+    return [{ actions: [
+      { id: "uniform", label: "Uniform", pressed: this.uniform || this.workspaceUniform, title: "Scale every axis by the same factor", run: () => {
+        this.workspaceUniform = !this.workspaceUniform;
+        this.recompute();
+        this.host.changed();
+      }},
+      { id: "centre", label: "From centre", pressed: this.aboutCentre, title: "Scale from the centre instead of the opposite grip", run: () => this.onModifier("ctrl") },
+    ] }];
+  }
+
+  deactivate(): void {
+    this.workspaceUniform = false;
+    super.deactivate();
   }
 
   onShift(down: boolean): void {
@@ -298,7 +315,7 @@ export class ScaleTool extends Tool {
   private recompute(): void {
     const g = this.g;
     if (!g) return;
-    g.f = factorsFor(g.grip, this.cursorFactor, this.uniform);
+    g.f = factorsFor(g.grip, this.cursorFactor, this.uniform || this.workspaceUniform);
   }
 
   onEvent(e: ToolEvent): void {
@@ -400,7 +417,7 @@ export class ScaleTool extends Tool {
         void this.apply(tg, { code: [1, 1, 1], at: tg.hi }, f, true, false);
         return;
       }
-      f = factorsFor(grip, t, this.uniform);
+      f = factorsFor(grip, t, this.uniform || this.workspaceUniform);
     }
     if (g) {
       this.commit(f);

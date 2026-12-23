@@ -89,3 +89,29 @@
 [data-scope-workspace="true"] .scope-selection-actions svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 [data-scope-workspace="true"] .scope-selection-actions .scope-selection-clear{color:var(--muted);padding:6px;border-left:1px solid var(--line)}
 @media (max-width:860px){[data-scope-workspace="true"] .scope-selection-actions{bottom:52px;width:max-content}}
+
+/* One tool-specific dock, same visual language as Selection Actions. The existing
+   precision control is portalled here once, keeping its keyboard/units behaviour. */
+[data-scope-workspace="true"] .scope-tool-options{position:absolute;z-index:5;bottom:35px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 20px);display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:5px;padding:6px;background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:12px;box-shadow:0 4px 18px #0002;font:500 12px var(--body)}
+[data-scope-workspace="true"] .scope-tool-name{font:600 12px var(--body);white-space:nowrap;padding:3px 7px}
+[data-scope-workspace="true"] .scope-tool-group{display:flex;align-items:center;gap:2px;flex-wrap:wrap;justify-content:center;min-width:0;border-left:1px solid var(--line);padding-left:5px}
+[data-scope-workspace="true"] .scope-tool-group-label{color:var(--muted);font:500 10px var(--body);white-space:nowrap;padding:0 3px}
+[data-scope-workspace="true"] .scope-tool-group > button,[data-scope-workspace="true"] .scope-tool-more summary{display:flex;align-items:center;justify-content:center;gap:4px;padding:6px 8px;min-height:31px;border-radius:6px;color:var(--fg);font:500 11px var(--body);white-space:nowrap}
+[data-scope-workspace="true"] .scope-tool-options button[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 12%,var(--panel));color:var(--accent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 28%,transparent)}
+[data-scope-workspace="true"] .scope-tool-options button:hover:not(:disabled),[data-scope-workspace="true"] .scope-tool-more summary:hover{background:var(--rail);color:var(--accent)}
+[data-scope-workspace="true"] .scope-tool-options button:disabled{opacity:.4;cursor:default}
+[data-scope-workspace="true"] .scope-tool-options button:focus-visible,[data-scope-workspace="true"] .scope-tool-more summary:focus-visible{outline:2px solid var(--scope-from);outline-offset:-2px}
+[data-scope-workspace="true"] .scope-tool-more{position:relative;margin-left:2px}
+[data-scope-workspace="true"] .scope-tool-more summary{list-style:none;cursor:pointer}
+[data-scope-workspace="true"] .scope-tool-more summary::-webkit-details-marker{display:none}
+[data-scope-workspace="true"] .scope-tool-more-panel{position:absolute;bottom:calc(100% + 12px);right:0;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 6px 18px #0002;padding:7px;min-width:160px;width:max-content;max-width:min(300px,calc(100vw - 28px));display:flex;flex-direction:column;gap:5px}
+[data-scope-workspace="true"] .scope-tool-more-panel .scope-tool-group{border:0;padding:0;justify-content:flex-start}
+[data-scope-workspace="true"] .scope-value-slot{min-width:0}
+[data-scope-workspace="true"] .vcb.scope-floating-value{padding:0 3px 0 6px;gap:0;flex-wrap:nowrap;border:0;border-left:1px solid var(--line);background:transparent}
+[data-scope-workspace="true"] .scope-floating-value label{gap:5px;font-size:10px}
+[data-scope-workspace="true"] .scope-floating-value input{width:100px;padding:5px 6px;text-align:right;font-size:12px;height:30px}
+[data-scope-workspace="true"] .scope-floating-value label.idle #vcbName,[data-scope-workspace="true"] .scope-floating-value label.idle input{display:none}
+[data-scope-workspace="true"] .scope-tool-idle{left:auto;right:10px;transform:none;padding:2px 4px;border-radius:7px;box-shadow:none;bottom:31px}
+[data-scope-workspace="true"] .scope-tool-idle .vcb.scope-floating-value{padding:0;border:0}
+[data-scope-workspace="true"] .scope-tool-idle .units{min-height:22px}
+@media(max-width:860px){[data-scope-workspace="true"] .scope-tool-options{bottom:52px}[data-scope-workspace="true"] .scope-tool-idle{bottom:7px}}

@@ -125,12 +125,25 @@ export class PaintTool extends Tool {
   }
   private pos: Positioning | null = null;
   private previewSeq = 0;
+  private workspaceMode: "face" | "solid" | "sample" = "face";
 
   constructor(
     host: ToolHost,
     private ctx: PaintContext,
   ) {
     super(host);
+  }
+
+  workspaceOptions() {
+    return [{ actions: ([["face", "Paint face"], ["solid", "Paint solid"], ["sample", "Sample"]] as const).map(([id, label]) => ({
+      id, label, pressed: this.workspaceMode === id, disabled: this.busy(),
+      run: () => {
+        this.workspaceMode = id;
+        this.ctx.preview(null);
+        this.host.status(label + ": click a face.");
+        this.host.changed();
+      },
+    })) }];
   }
 
   reset(): void {
@@ -140,6 +153,7 @@ export class PaintTool extends Tool {
   }
 
   deactivate(): void {
+    this.workspaceMode = "face";
     this.reset();
     this.host.hover(null);
   }
@@ -223,6 +237,7 @@ export class PaintTool extends Tool {
       this.positioning(e);
       return;
     }
+    if (!e.ctrl && !e.alt && this.workspaceMode !== "face") e = {...e, ctrl: this.workspaceMode === "solid", alt: this.workspaceMode === "sample"};
     const h = this.host;
     switch (e.type) {
       case "move": {
@@ -246,6 +261,7 @@ export class PaintTool extends Tool {
             h.status("Alt+click a face to pick up its material.");
             return;
           }
+          if (this.workspaceMode === "sample") { this.workspaceMode = "face"; this.host.changed(); }
           void this.ctx.sample(hit.object, hit.face).then((name) => {
             h.status(name ? `Picked up ${name}: click to paint with it.` : "That face has no material: painting with it takes paint off.");
           });

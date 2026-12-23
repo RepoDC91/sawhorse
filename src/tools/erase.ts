@@ -57,6 +57,23 @@ export class EraseTool extends Tool {
   private dragging = false;
   /** The edge words last put in the status line (lane 15). */
   private said = "";
+  private workspaceMode: "erase" | "smooth" | "hide" | "restore" = "erase";
+
+  workspaceOptions() {
+    return [{ actions: ([["erase", "Erase"], ["smooth", "Soften / smooth"], ["hide", "Hide edges"], ["restore", "Restore edges"]] as const).map(([id, label]) => ({
+      id, label, pressed: this.workspaceMode === id, disabled: this.busy(),
+      run: () => {
+        this.workspaceMode = id;
+        this.host.status(label + ": click or drag across edges.");
+        this.host.changed();
+      },
+    })) }];
+  }
+
+  deactivate(): void {
+    this.workspaceMode = "erase";
+    super.deactivate();
+  }
 
   reset(): void {
     this.swept.clear();
@@ -70,7 +87,7 @@ export class EraseTool extends Tool {
   /** With Ctrl+Shift held, soft and hidden edges can be picked (to unsoften them); a
    * dimension's number and extension lines are picked as its line is (#129). */
   inferContext(): InferContext {
-    return { pickSoftWithCtrlShift: true, pickDimensions: true };
+    return { pickSoftWithCtrlShift: true, pickSoft: this.workspaceMode === "restore", pickDimensions: true };
   }
 
   onEvent(e: ToolEvent): void {
@@ -81,7 +98,10 @@ export class EraseTool extends Tool {
     const edge = scopeEntity(raw, h.state());
     // Lane 23: a curve's segment is the whole curve.
     const ent = curveOf(edge, h.mesh());
-    const mode = edgeMode(e);
+    const mode = edgeMode(e.ctrl || e.shift ? e : {
+      ctrl: this.workspaceMode === "smooth" || this.workspaceMode === "restore",
+      shift: this.workspaceMode === "hide" || this.workspaceMode === "restore",
+    });
     switch (e.type) {
       case "move": {
         h.hover(ent && ent.kind !== "vertex" && (!mode || ent.kind === "edge" || ent.kind === "curve") ? ent : null);

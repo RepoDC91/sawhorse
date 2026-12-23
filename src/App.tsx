@@ -9,6 +9,7 @@ import { installScopeDocuments, MAX_SCOPE_DOCUMENT_BYTES } from "./lib/scopeDocu
 import { helpLinks, openLink } from "./lib/help";
 import { ToolRail } from "./components/ToolRail";
 import { SelectionActions } from "./components/SelectionActions";
+import { ToolOptions } from "./components/ToolOptions";
 import { Viewport, type KernelState, type ViewportPointer } from "./components/Viewport";
 import { SidePanel, type PaneId } from "./components/SidePanel";
 import { CutListReport } from "./components/CutListReport";
@@ -46,7 +47,7 @@ import { formatLength, formatVolume, M_PER_IN, UNIT_CHOICES, unitInfo, UNIT_SYST
 import { remakeIn, resetStockOp, stockSetOf, type Fresh } from "./lib/stockSet";
 import type { Projection, ViewId, ViewportEngine } from "./viewport/engine";
 import { gridSpec, projectionForView, VIEWS } from "./viewport/camera";
-import { EMPTY_VIEW, type Tool, type ToolEvent, type ToolHost, type ToolView } from "./tools/tool";
+import { EMPTY_VIEW, type Tool, type ToolEvent, type ToolHost, type ToolView, type WorkspaceAction, type WorkspaceGroup } from "./tools/tool";
 import { SelectTool } from "./tools/select";
 import { EraseTool } from "./tools/erase";
 import { RectTool } from "./tools/rect";
@@ -426,6 +427,7 @@ export function App() {
   const [focusMaterials, setFocusMaterials] = useState(0);
   const [scopeCompactTools, setScopeCompactTools] = useState(false);
   const [scopePanelsOpen, setScopePanelsOpen] = useState(true);
+  const [scopeValueSlot, setScopeValueSlot] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     if (focusTags > 0 || focusMaterials > 0) setScopePanelsOpen(true);
   }, [focusTags, focusMaterials]);
@@ -3027,7 +3029,10 @@ export function App() {
       // the value goes to whichever tool is active by then.
       void afterPointer(() => {
         const t = activeRef.current;
-        if (t?.valueLabel()) t.onValue(text);
+        if (t?.valueLabel()) {
+          const count = isScopeWorkspace() && (t.valueLabel() === "Segments" || t.valueLabel() === "Sides");
+          t.onValue(count && /^\s*\d+\s*$/.test(text) ? text.trim() + "s" : text);
+        }
         else {
           const def = toolById(toolIdRef.current);
           if (def.vcb) setMessage({ text: `${def.label} arrives in a later lane.`, error: false });
@@ -3577,6 +3582,43 @@ export function App() {
   );
 
   const valueLabel = active?.valueLabel() ?? null;
+  const scopeToolDock = isScopeWorkspace() && mode === "model";
+  const workspaceGroups: WorkspaceGroup[] = scopeToolDock && active && kernelState === "ready" ? active.workspaceOptions() : [];
+  if (scopeToolDock && toolId === "paint") workspaceGroups.push({actions:[{id:"materials",label:"Materials",title:"Open the materials panel",run:() => { setScopePanelsOpen(true); setFocusMaterials(n => n + 1); }}]});
+  if (scopeToolDock && (toolId === "tape" || toolId === "dim")) workspaceGroups.unshift({actions:[
+    {id:"tape",label:"Tape",pressed:toolId === "tape",run:() => { if (toolId !== "tape") selectTool("tape"); }},
+    {id:"dimension",label:"Dimension",pressed:toolId === "dim",run:() => { if (toolId !== "dim") selectTool("dim"); }},
+  ]});
+  if (scopeToolDock && toolId === "follow") workspaceGroups.push({actions:[{id:"path",label:"Choose path",title:"Select connected edges or a face, then return to Follow Path",run:() => selectTool("select")}]});
+  if (scopeToolDock && (toolId === "orbit" || toolId === "pan")) workspaceGroups.push({actions:[
+    {id:"orbit",label:"Orbit",pressed:toolId === "orbit",run:() => { if (toolId !== "orbit") selectTool("orbit"); }},
+    {id:"pan",label:"Pan",pressed:toolId === "pan",run:() => { if (toolId !== "pan") selectTool("pan"); }},
+    {id:"fit",label:"Fit view",run:zoomExtents},
+    {id:"perspective",label:"Perspective",pressed:projection === "perspective",title:"Switch between perspective and parallel projection",run:() => setProjection(p => p === "perspective" ? "parallel" : "perspective")},
+  ]});
+  const runWorkspaceAction = (action: WorkspaceAction) => {
+    if (action.disabled || kernelState !== "ready" || busySince !== null || !active) return;
+    const expected = active;
+    void afterPointer(() => {
+      // A deferred action must never run on a different tool after a queued tool switch.
+      if (activeRef.current !== expected) return;
+      if (action.draft !== undefined) {
+        live.current.vcbEditing = true;
+        live.current.vcbFor = toolIdRef.current;
+        setVcb(action.draft);
+        const input = vcbRef.current;
+        if (input) {
+          input.value = action.draft;
+          input.focus();
+          input.setSelectionRange(action.draft.length, action.draft.length);
+        }
+      } else {
+        action.run?.();
+        setToolView(activeRef.current?.view() ?? EMPTY_VIEW);
+        driverRef.current?.refresh();
+      }
+    });
+  };
 
   // Render credits (lane 8): the chip and the Render pane share one connection and balance.
   // Lane 15: both appear only when a render service is set (Settings) and answers.
@@ -3731,6 +3773,7 @@ export function App() {
             onClear={() => setSelection([])}
           />
         ) : undefined}
+        toolActions={scopeToolDock ? <ToolOptions tool={toolId} label={tool.label} groups={workspaceGroups} disabled={kernelState !== "ready" || busySince !== null} onAction={runWorkspaceAction} valueSlot={setScopeValueSlot} /> : undefined}
         onPointer={onPointer}
         onCamera={(v, p) => {
           setCamView(v);
@@ -3883,6 +3926,7 @@ export function App() {
       />
       <ValueBar
         ref={vcbRef}
+        floatingSlot={scopeToolDock ? scopeValueSlot : null}
         tool={valueLabel ? { ...tool, vcb: valueLabel } : tool}
         value={vcb}
         onChange={(v) => {

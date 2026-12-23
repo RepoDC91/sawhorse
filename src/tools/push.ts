@@ -63,10 +63,25 @@ export class PushTool extends Tool {
   /** The press that started the current gesture (its click does not commit). */
   private fresh = false;
   private ctrl = false;
+  private newFace = false;
   /** The last press was on a face the editing context does not offer. */
   private refused = false;
   /** The last committed signed distance (double-click repeats it). */
   last: number | null = null;
+
+  workspaceOptions() {
+    return [{ actions: [{ id: "new-face", label: "New face", pressed: this.newFace, title: "When pulling a solid face outwards, leave a seam at its original position", run: () => {
+      this.newFace = !this.newFace;
+      this.ctrl = this.newFace;
+      this.host.changed();
+      this.host.status(this.newFace ? "New face: pull outwards to keep the original edge." : "Push/Pull: move the face normally.");
+    } }] }];
+  }
+
+  deactivate(): void {
+    this.newFace = false;
+    super.deactivate();
+  }
 
   valueLabel(): string {
     return "Distance";
@@ -99,6 +114,7 @@ export class PushTool extends Tool {
 
   onEvent(e: ToolEvent): void {
     const h = this.host;
+    if (this.newFace) e = {...e, ctrl: true};
     this.ctrl = e.ctrl;
     switch (e.type) {
       case "move":
@@ -216,7 +232,7 @@ export class PushTool extends Tool {
     }
     const t = h.target();
     if (!t) return void h.status("Click a face or a region first, then type the distance.", true);
-    this.apply(t, typed, false);
+    this.apply(t, typed, this.newFace);
   }
 
   private commit(d: number, ctrl: boolean): void {

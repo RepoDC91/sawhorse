@@ -123,6 +123,19 @@ export class MoveTool extends Tool {
     return { start: g.from, lock: this.lock.lock, grid: true };
   }
 
+  workspaceOptions() {
+    const last = stillLast(this.last, this.host.state());
+    return [
+      { actions: [{ id: "copy", label: "Copy", pressed: this.copy, title: "Keep the original and move a copy", run: () => this.onModifier("ctrl") }] },
+      this.workspaceAxes("Axis", this.lock.lock?.kind ?? null, !this.g),
+      { more: true, actions: [
+        { id: "autofold", label: "Autofold", pressed: this.autofold, title: "Fold faces that would otherwise bend", run: () => this.onModifier("alt") },
+        { id: "array", label: "Array", disabled: !last?.copy || this.busy(), draft: "x", title: "After copying, enter number of copies (e.g. x3)" },
+        { id: "divide", label: "Divide", disabled: !last?.copy || this.busy(), draft: "/", title: "After copying, divide the span (e.g. /4)" },
+      ] },
+    ];
+  }
+
   onKey(e: KeyboardEvent): boolean {
     if (this.lock.onKey(e.key, this.snap, this.g?.from ?? null)) {
       const names: Record<string, string> = { "axis-x": "the red axis", "axis-y": "the green axis", "axis-z": "the blue axis", parallel: "the parallel direction", perpendicular: "the perpendicular direction" };

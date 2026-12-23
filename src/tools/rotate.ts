@@ -174,6 +174,18 @@ export class RotateTool extends Tool {
     return { start: g.centre, plane: { origin: g.centre, normal: g.normal } };
   }
 
+  workspaceOptions() {
+    const last = stillLast(this.last, this.host.state());
+    return [
+      { actions: [{ id: "copy", label: "Copy", pressed: this.copy, title: "Keep the original and rotate a copy", run: () => this.onModifier("ctrl") }] },
+      this.workspaceAxes("Plane", this.axisLock?.kind ?? null, this.busy()),
+      { more: true, actions: [
+        { id: "array", label: "Array", disabled: !last?.copy || this.busy(), draft: "x", title: "After copying, enter number of copies (e.g. x3)" },
+        { id: "divide", label: "Divide", disabled: !last?.copy || this.busy(), draft: "/", title: "After copying, divide the angle (e.g. /4)" },
+      ] },
+    ];
+  }
+
   onKey(e: KeyboardEvent): boolean {
     const k = AXIS_KEYS[e.key];
     if (!k) return false;

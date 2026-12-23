@@ -115,7 +115,7 @@ export function kernelResolver(
       anchors: memory.anchors,
       grid: ctx.grid ?? true,
       grid_step: gridStep(),
-      ...(ctx.pickSoftWithCtrlShift && mods?.ctrl && mods?.shift ? { soft: true } : {}),
+      ...((ctx.pickSoft || (ctx.pickSoftWithCtrlShift && mods?.ctrl && mods?.shift)) ? { soft: true } : {}),
     };
     let inf: Inference | null = null;
     try {

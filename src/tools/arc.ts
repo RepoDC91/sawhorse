@@ -40,6 +40,13 @@ export class ArcTool extends StrokeTool {
     return this.pts.length ? "Length" : "Segments";
   }
 
+  workspaceOptions() {
+    return [this.workspaceVariants(this.variant, [["arc2", "2-point"], ["arc3", "3-point"]]), { label: "Segments", actions: ([12, 24, 48]).map(n => ({
+      id: "count-" + n, label: String(n), pressed: n === this.segments,
+      title: "Set count to " + n, run: () => this.onValue(n + "s"),
+    })) }, ...super.workspaceOptions().map(g => ({...g, more:true}))];
+  }
+
   cycleVariant(): string | null {
     this.reset();
     this.variant = this.variant === "arc2" ? "arc3" : "arc2";

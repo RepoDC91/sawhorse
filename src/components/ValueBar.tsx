@@ -1,4 +1,5 @@
 import { forwardRef, useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { setAsideNote } from "../lib/autosave";
 import { answerOnce } from "./answerOnce";
 import { valueUnitKind, type ToolDef } from "../lib/tools";
@@ -8,6 +9,8 @@ import { dismissUnitsHint, UnitsHint, unitsHintDismissed } from "./UnitsHint";
 
 export interface ValueBarProps {
   tool: ToolDef;
+  /** Scope's stable viewport dock. The very same input/units picker is rendered there. */
+  floatingSlot?: HTMLElement | null;
   value: string;
   onChange: (v: string) => void;
   onCommit: (v: string) => void;
@@ -47,7 +50,7 @@ export interface StatusMessage {
 
 /** The Value Control Box: type mid-gesture, press Enter. */
 export const ValueBar = forwardRef<HTMLInputElement, ValueBarProps>(function ValueBar(
-  { tool, value, onChange, onCommit, onCancel, units, onUnits, message, setAside = null, empty = false, firstRunHint = false, openPicker = 0, busy = null },
+  { tool, floatingSlot = null, value, onChange, onCommit, onCancel, units, onUnits, message, setAside = null, empty = false, firstRunHint = false, openPicker = 0, busy = null },
   ref,
 ) {
   const info = unitInfo(units);
@@ -80,42 +83,8 @@ export const ValueBar = forwardRef<HTMLInputElement, ValueBarProps>(function Val
   const unitsLine = empty && !message;
   const working = busy !== null && !message?.actions?.length;
   const err = !working && !!message?.error;
-  return (
-    <footer className="vcb">
-      <div className={err ? "hint err" : "hint"} id="hint" role="status" aria-live="polite" data-busy={working ? "true" : undefined}>
-        {/* #144: the status line is a live region (role="status"). The seconds are aria-hidden,
-            so they are not in its accessible text, which stays "Working…" while the count
-            changes: a reader is not given a new text every second. */}
-        <b>{err ? "Can't do that." : `${tool.label}.`}</b>{" "}
-        {working ? (
-          <>
-            Working… <span aria-hidden="true">{busy} s</span>
-          </>
-        ) : message ? (
-          message.text
-        ) : (
-          tool.hint
-        )}
-        {message?.actions?.map((a) => (
-          // #145: one answer per click or key press, as on the notice over the model.
-          <button key={a.label} type="button" className="hint-action" onClick={answerOnce(a.run)}>
-            {a.label}
-          </button>
-        ))}
-        {setAside && setAside.count > 0 ? (
-          <button type="button" className="hint-action hint-offers" data-testid="hint-offers" title="Show the offer to restore or discard it" onClick={setAside.onShow}>
-            {setAsideNote(setAside.count)}
-          </button>
-        ) : null}
-        {unitsLine ? (
-          <button type="button" className="hint-action hint-units" data-testid="hint-units" title="Choose the units lengths are typed and shown in" onClick={open}>
-            Units: {info.name}. Click to change.
-          </button>
-        ) : null}
-      </div>
-      {/* Always visible, as rendered in the approved mock (its `hidden` toggle never applied
-          because .vcb label sets display:flex). Tools without a typed value show it read-only. */}
-      <div className="vcb-box">
+  const valueBox = (
+    <div className="vcb-box">
       <label id="vcbLabel" className={tool.vcb ? undefined : "idle"}>
         <span id="vcbName">{tool.vcb ?? "Measurements"}</span>{" "}
         <input
@@ -165,6 +134,43 @@ export const ValueBar = forwardRef<HTMLInputElement, ValueBarProps>(function Val
       {picking ? <UnitPicker units={units} onPick={pick} onClose={close} /> : null}
       {hint && !picking ? <UnitsHint onDismiss={dismiss} /> : null}
       </div>
+  );
+  return (
+    <footer className="vcb">
+      <div className={err ? "hint err" : "hint"} id="hint" role="status" aria-live="polite" data-busy={working ? "true" : undefined}>
+        {/* #144: the status line is a live region (role="status"). The seconds are aria-hidden,
+            so they are not in its accessible text, which stays "Working…" while the count
+            changes: a reader is not given a new text every second. */}
+        <b>{err ? "Can't do that." : `${tool.label}.`}</b>{" "}
+        {working ? (
+          <>
+            Working… <span aria-hidden="true">{busy} s</span>
+          </>
+        ) : message ? (
+          message.text
+        ) : (
+          tool.hint
+        )}
+        {message?.actions?.map((a) => (
+          // #145: one answer per click or key press, as on the notice over the model.
+          <button key={a.label} type="button" className="hint-action" onClick={answerOnce(a.run)}>
+            {a.label}
+          </button>
+        ))}
+        {setAside && setAside.count > 0 ? (
+          <button type="button" className="hint-action hint-offers" data-testid="hint-offers" title="Show the offer to restore or discard it" onClick={setAside.onShow}>
+            {setAsideNote(setAside.count)}
+          </button>
+        ) : null}
+        {unitsLine ? (
+          <button type="button" className="hint-action hint-units" data-testid="hint-units" title="Choose the units lengths are typed and shown in" onClick={open}>
+            Units: {info.name}. Click to change.
+          </button>
+        ) : null}
+      </div>
+      {/* Always visible, as rendered in the approved mock (its `hidden` toggle never applied
+          because .vcb label sets display:flex). Tools without a typed value show it read-only. */}
+      {floatingSlot ? createPortal(<div className="vcb scope-floating-value">{valueBox}</div>, floatingSlot) : valueBox}
     </footer>
   );
 });

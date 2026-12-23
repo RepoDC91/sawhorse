@@ -76,6 +76,8 @@ export interface ViewportProps {
   selectionCount?: number;
   /** Optional embedded Scope selection controls. */
   selectionActions?: ReactNode;
+  /** Stable dock for the active tool's Scope controls and precision input. */
+  toolActions?: ReactNode;
   /** Kind of the entity under the cursor (a data attribute for tests). */
   hoverKind?: string;
   onPointer?: (p: ViewportPointer) => void;
@@ -335,6 +337,7 @@ export function Viewport(props: ViewportProps) {
         </>
       ) : null}
       {!nav?.mode ? props.selectionActions : null}
+      {props.toolActions}
       <div className="legend">
         {LEGEND_KINDS.map((k) => INFERENCE_STYLES[k]).map((s) => (
           <span key={s.token}>

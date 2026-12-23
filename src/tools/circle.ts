@@ -42,6 +42,13 @@ export class CircleTool extends StrokeTool {
     return this.centre ? "Radius" : this.variant === "circle" ? "Segments" : "Sides";
   }
 
+  workspaceOptions() {
+    return [this.workspaceVariants(this.variant, [["circle", "Circle"], ["polygon", "Polygon"]]), { label: this.variant === "circle" ? "Segments" : "Sides", actions: (this.variant === "circle" ? [12, 24, 48, 96] : [3, 4, 6, 8]).map(n => ({
+      id: "count-" + n, label: String(n), pressed: n === (this.variant === "circle" ? this.segments : this.sides),
+      title: "Set count to " + n, run: () => this.onValue(n + "s"),
+    })) }, ...super.workspaceOptions().map(g => ({...g, more:true}))];
+  }
+
   cycleVariant(): string | null {
     this.reset();
     this.variant = this.variant === "circle" ? "polygon" : "circle";

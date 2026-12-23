@@ -114,6 +114,14 @@ export class SectionTool extends Tool {
     }
   }
 
+  workspaceOptions() {
+    const axis = this.lock ? Object.keys(LOCKS).find(k => LOCKS[k] === this.lock) : undefined;
+    return [
+      this.workspaceAxes("Plane", axis === "ArrowRight" ? "x" : axis === "ArrowLeft" ? "y" : axis === "ArrowUp" ? "z" : null),
+      { actions: [{ id: "reverse", label: "Reverse cut", pressed: this.reversed, title: "Keep the opposite side of the section", run: () => this.onModifier("alt") }] },
+    ];
+  }
+
   onKey(e: KeyboardEvent): boolean {
     if (e.key === "Enter") {
       void this.place();

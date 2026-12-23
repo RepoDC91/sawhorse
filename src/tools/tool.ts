@@ -83,6 +83,8 @@ export interface InferContext {
   grid?: boolean;
   /** Lane 15: with Ctrl+Shift held, soft and hidden edges can be picked (the Eraser). */
   pickSoftWithCtrlShift?: boolean;
+  /** Explicit restore mode in Scope's Eraser picks soft/hidden edges without a key chord. */
+  pickSoft?: boolean;
   /** #129: a dimension's number and extension lines are picked as well as its line (Select
    * and the Eraser, the tools that take a dimension). */
   pickDimensions?: boolean;
@@ -139,6 +141,23 @@ export interface ToolHost {
   /** The drawn section plane under canvas pixel (x, y), lane 12: its id, the ray parameter
    * and whether the hit is its reverse control (the arrow at its centre). */
   pickSection?(x: number, y: number): { section: number; t: number; control: boolean } | null;
+}
+
+/** Tool-owned settings, surfaced by Scope without simulating global keyboard shortcuts. */
+export interface WorkspaceAction {
+  id: string;
+  label: string;
+  title?: string;
+  pressed?: boolean;
+  disabled?: boolean;
+  run?: () => void;
+  /** Seed the existing Value Control Box without committing a model edit. */
+  draft?: string;
+}
+export interface WorkspaceGroup {
+  label?: string;
+  more?: boolean;
+  actions: WorkspaceAction[];
 }
 
 export abstract class Tool {
@@ -202,6 +221,31 @@ export abstract class Tool {
   valueLabel(): string | null {
     return null;
   }
+  /** Controls reflect the authoritative tool state, including changes made with shortcuts. */
+  workspaceOptions(): WorkspaceGroup[] {
+    return [];
+  }
+
+  protected workspaceAxes(label: string, selected: string | null, disabled = false): WorkspaceGroup {
+    return { label, actions: ([["x", "ArrowRight"], ["y", "ArrowLeft"], ["z", "ArrowUp"]] as const).map(([axis, key]) => ({
+      id: "axis-" + axis, label: axis.toUpperCase(),
+      title: label === "Plane" ? "Plane normal to " + axis.toUpperCase() + " axis (click again for automatic)" : "Lock " + axis.toUpperCase() + " axis (click again to unlock)",
+      pressed: selected === axis || selected === "axis-" + axis, disabled,
+      run: () => { this.onKey(new KeyboardEvent("keydown", {key})); this.host.changed(); },
+    })) };
+  }
+
+  protected workspaceVariants(current: string, variants: [string, string][]): WorkspaceGroup {
+    return { actions: variants.map(([id, label]) => ({
+      id, label, pressed: current === id, disabled: this.busy(),
+      run: () => {
+        if (this.busy() || id === current) return;
+        const hint = this.cycleVariant();
+        if (hint) this.host.status(hint);
+      },
+    })) };
+  }
+
   /** The tool's key pressed again: switch to its next variant (Rect -> Rotated Rect,
    * Circle -> Polygon, Arc -> 3-Point Arc). Returns the new variant's hint, or null. */
   cycleVariant(): string | null {

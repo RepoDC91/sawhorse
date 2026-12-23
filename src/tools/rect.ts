@@ -175,6 +175,10 @@ export class RectTool extends StrokeTool {
     return "Dimensions";
   }
 
+  workspaceOptions() {
+    return [this.workspaceVariants(this.variant, [["rect", "Standard"], ["rotated", "Rotated"]]), ...super.workspaceOptions()];
+  }
+
   cycleVariant(): string | null {
     this.reset();
     this.variant = this.variant === "rect" ? "rotated" : "rect";
