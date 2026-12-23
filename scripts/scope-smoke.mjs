@@ -80,13 +80,29 @@ try {
   await darkPage.screenshot({ path: "scope-smoke/dark.png" });
   await dark.close();
 
-  // Exercise a real embedded document with the exact production parent origin.
-  const embedded = await context.newPage();
+  // Both production HTTPS origins are served from local fixtures by the test,
+  // avoiding mixed-content/local-network restrictions while still checking the
+  // real CSP, relative WASM/worker assets and cross-origin message boundary.
+  const embeddedContext = await browser.newContext({ viewport: {width:1440,height:900}, colorScheme:"light", serviceWorkers:"block" });
+  const embedded = await embeddedContext.newPage();
   const parentUrl = "https://model.scope.cloud/scope-workspace-test";
-  await embedded.route(parentUrl, (route) => route.fulfill({
-    contentType: "text/html",
-    body: `<!doctype html><iframe id="editor" style="width:100%;height:780px;border:0" src="${server.url}?embed=scope&theme=light&autosave=0"></iframe>`,
-  }));
+  const editorOrigin = "https://sawhorse.model.scope.cloud";
+  await embeddedContext.route("**/*", async (route) => {
+    const request = new URL(route.request().url());
+    if (request.href === parentUrl) {
+      return route.fulfill({
+        contentType: "text/html",
+        body: `<!doctype html><script>window.addEventListener("message", e => { if (e.origin === "${editorOrigin}" && e.source === document.getElementById("editor").contentWindow && e.data?.type === "scope.model.workspace.ready.v1") document.body.dataset.ready = "true"; });</script><iframe id="editor" style="width:100%;height:780px;border:0" src="${editorOrigin}/?embed=scope&theme=light&autosave=0"></iframe>`,
+      });
+    }
+    if (request.origin !== editorOrigin) return route.abort();
+    // Serve the exact built static artifact including its security headers.
+    const response = await fetch(new URL(request.pathname + request.search, server.url));
+    return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer()) });
+  });
+  const embeddedErrors = [];
+  embedded.on("pageerror", error => embeddedErrors.push(error.message));
+  embedded.on("requestfailed", request => console.log("Embedded request failed:", new URL(request.url()).pathname, request.failure()?.errorText));
   await embedded.goto(parentUrl);
   const frame = embedded.frameLocator("#editor");
   await frame.locator('main.vp[data-kernel="ready"]').waitFor();
@@ -102,10 +118,12 @@ try {
   assert.equal(await frame.locator(".tool small").first().isVisible(), true);
   await embedded.evaluate((target) => {
     document.querySelector("#editor").contentWindow.postMessage({type:"scope.model.workspace.theme.v1",theme:"dark"}, target);
-  }, origin);
+  }, editorOrigin);
   await frame.locator('html[data-theme="dark"]').waitFor({state:"attached"});
+  await embedded.locator('body[data-ready="true"]').waitFor({state:"attached"});
+  assert.deepEqual(embeddedErrors, []);
   await embedded.screenshot({path:"scope-smoke/embedded-dark.png"});
-  await embedded.close();
+  await embeddedContext.close();
   assert.deepEqual(errors, []);
   assert.deepEqual(foreignRequests, []);
   console.log("Scope smoke passed: brand, metric default, WASM, closed solid, native save/open, local-only network, dark appearance.");
