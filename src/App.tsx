@@ -5,6 +5,7 @@ import { DemoBanner } from "./components/DemoBanner";
 import { isWebDemo } from "./lib/site";
 import { defaultDisplayUnits, editorName, isScopeBuild } from "./lib/scopeBuild";
 import { isScopeWorkspace } from "./lib/scopeWorkspace";
+import { installScopeDocuments, MAX_SCOPE_DOCUMENT_BYTES } from "./lib/scopeDocuments";
 import { helpLinks, openLink } from "./lib/help";
 import { ToolRail } from "./components/ToolRail";
 import { Viewport, type KernelState, type ViewportPointer } from "./components/Viewport";
@@ -477,6 +478,7 @@ export function App() {
 
   const vcbRef = useRef<HTMLInputElement>(null);
   const kernelRef = useRef<KernelClient | null>(null);
+  const scopeDocumentId = useRef(crypto.randomUUID());
   const engineRef = useRef<ViewportEngine | null>(null);
   // Latest state for the tool host (tools live outside React).
   const live = useRef({ scene, units, selection, target, vcbEditing: false, vcbFor: null as ToolId | null, lastError: null as string | null, restart: null as KernelRestarted["ended"] | null });
@@ -824,6 +826,7 @@ export function App() {
           if (json === null) throw new Error("the unsaved work kept in this browser cannot be read");
           // #149, #123: unsaved work an older build set aside is replayed guarded by its mark.
           const s = await k.replay(json, { rules: replayMark(a) });
+          scopeDocumentId.current = crypto.randomUUID();
           // The restored work is this session's now: its offer becomes this session's autosave.
           await adoptOffered(a.id);
           // The sets the Edit menu restores before this model: those it can load (it skips
@@ -919,6 +922,8 @@ export function App() {
   // shell is told so ("saving"), so that a close request does not take a person choosing a
   // file name for a page that has stopped (src-tauri/close-guard).
   const [unsavedPrompt, setUnsavedPrompt] = useState<UnsavedPrompt | null>(null);
+  const scopeUnsavedPromptRef = useRef(unsavedPrompt);
+  scopeUnsavedPromptRef.current = unsavedPrompt;
   const saveRef = useRef<(as: boolean, o?: { signal?: AbortSignal; queued?: boolean }) => Promise<SaveResult>>(async () => "failed");
   const unsaved = useMemo(
     () =>
@@ -1071,6 +1076,7 @@ export function App() {
         return;
       }
       if (empty) {
+        scopeDocumentId.current = crypto.randomUUID();
         const e = empty as EmptySkp;
         pluginsRef.current?.documentOpened(null);
         setDocName(null);
@@ -1119,6 +1125,7 @@ export function App() {
         reportRefused(`Could not open ${f.name}`);
         return;
       }
+      scopeDocumentId.current = crypto.randomUUID();
       const opened = info as { notes: string[]; opened: { display_units: string | null; plugin_data?: string | null } };
       // The plugins' document stores came back through the kernel (lane 16): the app never
       // unzips a user's file itself.
@@ -1142,6 +1149,7 @@ export function App() {
       setSelection([]);
       afterHistoryRef.current();
       setFitSeq((n) => n + 1);
+      return scopeDocumentId.current;
     },
     [run, confirmDiscard, markClean, requestLine, reportRefused],
   );
@@ -1195,6 +1203,7 @@ export function App() {
       () => (how === "close" ? `Closed ${closed}.` : "New model."),
     );
     if (r) {
+      scopeDocumentId.current = crypto.randomUUID();
       pluginsRef.current?.documentOpened(null);
       setDocName(null);
       fileHandle.current = undefined;
@@ -1287,6 +1296,34 @@ export function App() {
     [docName, markClean, scheduleAutosave],
   );
   saveRef.current = save;
+
+  // Project persistence is a separate, live-Scope-only channel. No project identity or credential enters this editor.
+  useEffect(() => {
+    if (kernelState !== "ready") return;
+    return installScopeDocuments({
+      status: () => ({ documentId: scopeDocumentId.current, name: docNameRef.current ?? "Untitled.shz" }),
+      capture: async (expected) => {
+        const k = kernelRef.current;
+        if (!k || movingAside.current || scopeUnsavedPromptRef.current) throw new Error("EDITOR_BUSY");
+        await queue.current;
+        const id = scopeDocumentId.current;
+        if (expected && expected !== id) throw new Error("DOCUMENT_CHANGED");
+        const before = live.current.scene?.state.log_hash;
+        const unitsNow = live.current.units;
+        const pluginData = pluginsRef.current?.manager.doc.json() ?? "";
+        if (!before || editsPending.current) throw new Error("EDITOR_BUSY");
+        const bytes = await k.saveShz(unitsNow, new Uint8Array(), pluginData);
+        if (id !== scopeDocumentId.current || k !== kernelRef.current || before !== live.current.scene?.state.log_hash || unitsNow !== live.current.units || pluginData !== (pluginsRef.current?.manager.doc.json() ?? "") || editsPending.current) throw new Error("DOCUMENT_CHANGED");
+        if (bytes.byteLength > MAX_SCOPE_DOCUMENT_BYTES) throw new Error("MODEL_TOO_LARGE");
+        return { documentId: id, bytes };
+      },
+      open: async (name, bytes) => {
+        const id = await openBytes({ name, bytes });
+        if (!id) throw new Error("OPEN_CANCELLED_OR_FAILED");
+        return { documentId: id, name };
+      },
+    });
+  }, [kernelState, openBytes]);
 
   /** What an export takes: the selected solids (and what is in selected groups and components), or everything visible. */
   const exportScope = useCallback((): ExportOptions["scope"] => {
@@ -1387,6 +1424,7 @@ export function App() {
     const lose = (s: SceneData, { set, lost }: NonNullable<RestartInfo["instead"]>) => {
       fileHandle.current = undefined;
       lostCount.current++;
+      scopeDocumentId.current = crypto.randomUUID();
       docNameRef.current = null;
       setDocName(null);
       // Its unsaved work is set aside as Restore sets aside the model it replaces, but offered
