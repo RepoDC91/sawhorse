@@ -92,6 +92,38 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
   const [open, setOpen] = useState<string | null>(null);
   const [sub, setSub] = useState<string | null>(null);
   const navRef = useRef<HTMLElement>(null);
+  // Scope host authorises the native File menu entries; standalone Sawhorse and
+  // preview remain local-only. The protocol contains no identity or file bytes.
+  const [projectMenu, setProjectMenu] = useState<{ enabled: boolean } | null>(null);
+  const projectMenuChannel = "scope.model.project-menu.v1";
+  const projectParent = "https://model.scope.cloud";
+  useEffect(() => {
+    if (!isScopeWorkspace()) return;
+    const receive = (event: MessageEvent) => {
+      if (event.source !== window.parent || event.origin !== projectParent ||
+          event.data?.type !== projectMenuChannel || event.data?.action !== "state" ||
+          typeof event.data?.enabled !== "boolean") return;
+      setProjectMenu({ enabled: event.data.enabled });
+      window.parent.postMessage({ type: projectMenuChannel, action: "ready" }, projectParent);
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, []);
+  const projectEntries: MenuItem[] = projectMenu ? [
+    "-",
+    ...([
+      ["Open from project…", "open"],
+      ["Save to project…", "save"],
+      ["Project recovery…", "recovery"],
+    ] as const).map(([label, action]) => ({
+      label, disabled: !projectMenu.enabled,
+      title: projectMenu.enabled ? label : "Select an authorised project and wait for the editor to connect.",
+      onSelect: () => {
+        if (projectMenu.enabled && isScopeWorkspace()) window.parent.postMessage({ type: projectMenuChannel, action }, projectParent);
+      },
+    })),
+  ] : [];
+
 
   useEffect(() => setSub(null), [open]);
 
@@ -127,7 +159,12 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
       )}
       <nav className="menu" aria-label="Menu" ref={navRef}>
         {shown.map((m) => {
-          const items = menus![m]!;
+          const baseItems = menus![m]!;
+          // Keep the existing local Open, Save and Save As commands, followed by Scope project storage.
+          const firstSeparator = baseItems.indexOf("-");
+          const items = m === "File" && projectEntries.length
+            ? firstSeparator < 0 ? [...baseItems, ...projectEntries] : [...baseItems.slice(0, firstSeparator), ...projectEntries, ...baseItems.slice(firstSeparator)]
+            : baseItems;
           return (
             <span key={m} style={{ position: "relative" }}>
               <button type="button" aria-haspopup="menu" aria-expanded={open === m} onClick={() => setOpen(open === m ? null : m)}>
