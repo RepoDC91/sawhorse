@@ -45,6 +45,21 @@ describe("Eraser modifiers", () => {
     expect(h.ops.at(-1)?.op).toBe("erase_edge");
   });
 
+  it("workspace hide and restore perform the same real edge operations without modifiers", async () => {
+    const h = fakeHost({ outcome: { kind: "edges_set", changed: 1 } });
+    const t = new EraseTool(h);
+    const choose = (id: string) => t.workspaceOptions()[0].actions.find(a => a.id === id)!.run();
+    choose("hide");
+    t.onEvent(ev("click", [0, 0, 0], { picked: picked(E1) }));
+    choose("restore");
+    expect(t.inferContext().pickSoft).toBe(true);
+    t.onEvent(ev("click", [0, 0, 0], { picked: picked(E2) }));
+    await Promise.resolve();
+    expect(h.ops.map(o => o.op === "set_edge_flags" ? [o.set, o.clear] : o.op)).toEqual([[4, 0], [0, 7]]);
+    t.deactivate();
+    expect(t.inferContext().pickSoft).toBeUndefined();
+  });
+
   it("a Ctrl-drag across edges softens them all in one op", async () => {
     const h = fakeHost({ outcome: { kind: "edges_set", changed: 2 } });
     const t = new EraseTool(h);

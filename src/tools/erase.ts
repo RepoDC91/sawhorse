@@ -87,7 +87,7 @@ export class EraseTool extends Tool {
   /** With Ctrl+Shift held, soft and hidden edges can be picked (to unsoften them); a
    * dimension's number and extension lines are picked as its line is (#129). */
   inferContext(): InferContext {
-    return { pickSoftWithCtrlShift: true, pickSoft: this.workspaceMode === "restore", pickDimensions: true };
+    return { pickSoftWithCtrlShift: true, pickDimensions: true, ...(this.workspaceMode === "restore" ? { pickSoft: true } : {}) };
   }
 
   onEvent(e: ToolEvent): void {
