@@ -1322,7 +1322,7 @@ export function App() {
       status: async () => {
         const documentId=scopeDocumentId.current, name=docNameRef.current ?? "Untitled.shz";
         const logHash=live.current.scene?.state.log_hash;
-        const dirty=dirtyRef.current, busy=editsPending.current || movingAside.current || !!scopeUnsavedPromptRef.current;
+        const dirty=dirtyRef.current, busy=!!editsPending.current || movingAside.current || !!scopeUnsavedPromptRef.current;
         const value=logHash ? await fingerprint(logHash,live.current.units,pluginsRef.current?.manager.doc.json() ?? "") : undefined;
         if(documentId!==scopeDocumentId.current)return {documentId,name,busy:true};
         return {documentId,name,dirty,busy,fingerprint:value};
