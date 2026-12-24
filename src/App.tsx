@@ -70,7 +70,7 @@ import { friendlyError, setNameSource } from "./lib/names";
 import { stepKey } from "./lib/steps";
 import { explodeOps } from "./lib/curves";
 import { adoptOffered, autosaveEnabled, clearAutosave, clearOffered, describeAutosave, droppedNote, loadOffered, logIsWorth, MAX_AUTOSAVE_BYTES, olderNote, replayMark, saveAutosave, setAside, takeAutosaves, type Offer } from "./lib/autosave";
-import { ALL_EXTENSIONS, extensionOf, IMPORT_TYPES, isTauri, onTauriDrop, pickFile, readBrowserFile, saveFile, SHZ, stem, takeTauriPaths, type FileHandle, type PickedFile } from "./io/files";
+import { ALL_EXTENSIONS, download, extensionOf, IMPORT_TYPES, isTauri, onTauriDrop, pickFile, readBrowserFile, saveFile, SHZ, stem, takeTauriPaths, type FileHandle, type PickedFile } from "./io/files";
 import { closeHandler, desktopShell } from "./io/closing";
 import { goesAhead, unsavedQuestion, type AskOptions, type SaveResult, type UnsavedOutcome, type UnsavedPrompt } from "./io/unsaved";
 import { notOpenedNote, openLabel, startupOrder, takeStartupFile, waitingNote } from "./io/startup";
@@ -488,6 +488,7 @@ export function App() {
   const vcbRef = useRef<HTMLInputElement>(null);
   const kernelRef = useRef<KernelClient | null>(null);
   const scopeDocumentId = useRef(crypto.randomUUID());
+  const scopeSaveCapture = useRef<{documentId:string;token:string;logHash:string;units:UnitSystem;pluginData:string} | null>(null);
   const engineRef = useRef<ViewportEngine | null>(null);
   // Latest state for the tool host (tools live outside React).
   const live = useRef({ scene, units, selection, target, vcbEditing: false, vcbFor: null as ToolId | null, lastError: null as string | null, restart: null as KernelRestarted["ended"] | null });
@@ -1246,7 +1247,7 @@ export function App() {
 
   /** File > Save and Save As. How it ended, for the question over unsaved changes (#120): `signal` gives up on a save not yet written, and `queued` is a save asked for from inside the edit queue, which waiting for the queue would stop for good. */
   const save = useCallback(
-    async (as: boolean, o: { signal?: AbortSignal; queued?: boolean } = {}): Promise<SaveResult> => {
+    async (as: boolean, o: { signal?: AbortSignal; queued?: boolean; downloadOnly?: boolean } = {}): Promise<SaveResult> => {
       const k = kernelRef.current;
       if (!k) return "failed";
       const lost = lostCount.current;
@@ -1271,6 +1272,12 @@ export function App() {
         const writtenLen = written?.log_len ?? null;
         const writtenHash = written?.log_hash ?? null;
         const name = `${docName ? stem(docName) : "Untitled"}.shz`;
+        if (o.downloadOnly) {
+          if (o.signal?.aborted) return "cancelled";
+          download(name, bytes, SHZ.mime);
+          say(`Downloaded ${name}. Project file unchanged.`, false);
+          return "saved";
+        }
         // Save As starts in the folder of the file the model has (#71).
         const res = await saveFile(name, bytes, SHZ, as ? undefined : fileHandle.current, as ? { beside: fileHandle.current, signal: o.signal } : { signal: o.signal });
         if (!res) return "cancelled";
@@ -1311,7 +1318,7 @@ export function App() {
     if (kernelState !== "ready") return;
     return installScopeDocuments({
       status: () => ({ documentId: scopeDocumentId.current, name: docNameRef.current ?? "Untitled.shz" }),
-      capture: async (expected) => {
+      capture: async (expected, forSave) => {
         const k = kernelRef.current;
         if (!k || movingAside.current || scopeUnsavedPromptRef.current) throw new Error("EDITOR_BUSY");
         await queue.current;
@@ -1324,7 +1331,26 @@ export function App() {
         const bytes = await k.saveShz(unitsNow, new Uint8Array(), pluginData);
         if (id !== scopeDocumentId.current || k !== kernelRef.current || before !== live.current.scene?.state.log_hash || unitsNow !== live.current.units || pluginData !== (pluginsRef.current?.manager.doc.json() ?? "") || editsPending.current) throw new Error("DOCUMENT_CHANGED");
         if (bytes.byteLength > MAX_SCOPE_DOCUMENT_BYTES) throw new Error("MODEL_TOO_LARGE");
+        if (forSave) {
+          const token = crypto.randomUUID();
+          scopeSaveCapture.current = {documentId:id,token,logHash:before,units:unitsNow,pluginData};
+          return {documentId:id,bytes,saveToken:token};
+        }
         return { documentId: id, bytes };
+      },
+      saved: (documentId, token, name) => {
+        const capture = scopeSaveCapture.current;
+        if (!capture || capture.token !== token || capture.documentId !== documentId || scopeDocumentId.current !== documentId) throw new Error("DOCUMENT_CHANGED");
+        scopeSaveCapture.current = null;
+        setDocName(name); docNameRef.current = name; fileHandle.current = undefined;
+        const unchanged = !editsPending.current && capture.logHash === live.current.scene?.state.log_hash && capture.units === live.current.units && capture.pluginData === (pluginsRef.current?.manager.doc.json() ?? "");
+        if (unchanged) {
+          dirtyRef.current = false;
+          setSavedLog(capture.logHash);
+          markClean(capture.logHash);
+        }
+        setMessage({text:unchanged ? "Saved to project: " + name : "Saved to project: " + name + ". Newer changes are still unsaved.",error:false});
+        return {documentId,clean:unchanged};
       },
       open: async (name, bytes) => {
         const id = await openBytes({ name, bytes });
@@ -1332,7 +1358,7 @@ export function App() {
         return { documentId: id, name };
       },
     });
-  }, [kernelState, openBytes]);
+  }, [kernelState, openBytes, markClean]);
 
   /** What an export takes: the selected solids (and what is in selected groups and components), or everything visible. */
   const exportScope = useCallback((): ExportOptions["scope"] => {
@@ -3094,7 +3120,7 @@ export function App() {
         }
         if (k === "s") {
           e.preventDefault();
-          void save(e.shiftKey);
+          void save(e.shiftKey, {downloadOnly:isScopeWorkspace()});
           return;
         }
         if (k === "o" && !e.shiftKey) {
@@ -3413,8 +3439,12 @@ export function App() {
         { label: "Open…", keys: "Ctrl+O", onSelect: () => void openDialog() },
         // Next to Open, where #44 looked for it (and where macOS and Windows apps keep it).
         { label: "Close", title: "Close this model and start an empty one (asks first if there are unsaved changes)", onSelect: () => void newDocument("close") },
-        { label: "Save", keys: "Ctrl+S", onSelect: () => void save(false) },
-        { label: "Save As…", keys: "Ctrl+Shift+S", onSelect: () => void save(true) },
+        ...(isScopeWorkspace() ? [
+          { label: "Download .shz", title: "Download a local copy without changing the project file", onSelect: () => void save(true,{downloadOnly:true}) },
+        ] : [
+          { label: "Save", keys: "Ctrl+S", onSelect: () => void save(false) },
+          { label: "Save As…", keys: "Ctrl+Shift+S", onSelect: () => void save(true) },
+        ]),
         "-",
         { label: "Import…", keys: "Ctrl+I", title: "SketchUp, STL, 3MF, glTF, OBJ, DXF or SVG, as one undo step", onSelect: () => void importDialog() },
         {
