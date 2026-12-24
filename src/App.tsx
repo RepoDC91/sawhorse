@@ -1316,8 +1316,17 @@ export function App() {
   // Project persistence is a separate, live-Scope-only channel. No project identity or credential enters this editor.
   useEffect(() => {
     if (kernelState !== "ready") return;
+    const fingerprint = async (logHash: string, units: UnitSystem, pluginData: string) =>
+      [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([logHash, units, pluginData]))))].map(v=>v.toString(16).padStart(2,"0")).join("");
     return installScopeDocuments({
-      status: () => ({ documentId: scopeDocumentId.current, name: docNameRef.current ?? "Untitled.shz" }),
+      status: async () => {
+        const documentId=scopeDocumentId.current, name=docNameRef.current ?? "Untitled.shz";
+        const logHash=live.current.scene?.state.log_hash;
+        const dirty=dirtyRef.current, busy=editsPending.current || movingAside.current || !!scopeUnsavedPromptRef.current;
+        const value=logHash ? await fingerprint(logHash,live.current.units,pluginsRef.current?.manager.doc.json() ?? "") : undefined;
+        if(documentId!==scopeDocumentId.current)return {documentId,name,busy:true};
+        return {documentId,name,dirty,busy,fingerprint:value};
+      },
       capture: async (expected, forSave) => {
         const k = kernelRef.current;
         if (!k || movingAside.current || scopeUnsavedPromptRef.current) throw new Error("EDITOR_BUSY");
@@ -1331,12 +1340,13 @@ export function App() {
         const bytes = await k.saveShz(unitsNow, new Uint8Array(), pluginData);
         if (id !== scopeDocumentId.current || k !== kernelRef.current || before !== live.current.scene?.state.log_hash || unitsNow !== live.current.units || pluginData !== (pluginsRef.current?.manager.doc.json() ?? "") || editsPending.current) throw new Error("DOCUMENT_CHANGED");
         if (bytes.byteLength > MAX_SCOPE_DOCUMENT_BYTES) throw new Error("MODEL_TOO_LARGE");
+        const contentFingerprint=await fingerprint(before,unitsNow,pluginData);
         if (forSave) {
           const token = crypto.randomUUID();
           scopeSaveCapture.current = {documentId:id,token,logHash:before,units:unitsNow,pluginData};
-          return {documentId:id,bytes,saveToken:token};
+          return {documentId:id,bytes,saveToken:token,fingerprint:contentFingerprint};
         }
-        return { documentId: id, bytes };
+        return { documentId: id, bytes, fingerprint:contentFingerprint };
       },
       saved: (documentId, token, name) => {
         const capture = scopeSaveCapture.current;
