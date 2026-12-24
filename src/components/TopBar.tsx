@@ -94,7 +94,7 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
   const navRef = useRef<HTMLElement>(null);
   // Scope host authorises the native File menu entries; standalone Sawhorse and
   // preview remain local-only. The protocol contains no identity or file bytes.
-  const [projectMenu, setProjectMenu] = useState<{ enabled: boolean; openEnabled: boolean } | null>(null);
+  const [projectMenu, setProjectMenu] = useState<{ enabled: boolean; openEnabled: boolean; projectSaveCommands: boolean } | null>(null);
   const projectMenuChannel = "scope.model.project-menu.v1";
   const projectParent = "https://model.scope.cloud";
   useEffect(() => {
@@ -103,22 +103,38 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
       if (event.source !== window.parent || event.origin !== projectParent ||
           event.data?.type !== projectMenuChannel || event.data?.action !== "state" ||
           typeof event.data?.enabled !== "boolean") return;
-      setProjectMenu({ enabled: event.data.enabled, openEnabled: typeof event.data.openEnabled === "boolean" ? event.data.openEnabled : event.data.enabled });
+      setProjectMenu({ enabled: event.data.enabled, openEnabled: typeof event.data.openEnabled === "boolean" ? event.data.openEnabled : event.data.enabled, projectSaveCommands: event.data.projectSaveCommands === true });
       window.parent.postMessage({ type: projectMenuChannel, action: "ready", browse: true }, projectParent);
     };
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
   }, []);
+  // Intercept the normal save shortcuts only when the real Scope host advertises the
+  // project commands. The local download remains an explicit, separate action.
+  useEffect(() => {
+    if (!projectMenu?.projectSaveCommands || !isScopeWorkspace()) return;
+    const keydown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "s") return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (e.repeat || !projectMenu.enabled || document.querySelector('[aria-modal="true"]')) return;
+      window.parent.postMessage({type:projectMenuChannel,action:e.shiftKey ? "saveAs" : "save"},projectParent);
+    };
+    window.addEventListener("keydown",keydown,true);
+    return () => window.removeEventListener("keydown",keydown,true);
+  }, [projectMenu]);
   const projectEntries: MenuItem[] = projectMenu ? [
     "-",
     ...([
-      ["Open from project…", "open"],
-      ["Save to project…", "save"],
-      ["Project recovery…", "recovery"],
-    ] as const).map(([label, action]) => {
+      {label:"Open from project…",action:"open"},
+      ...(projectMenu.projectSaveCommands ? [
+        {label:"Save",action:"save",keys:"Ctrl+S"},
+        {label:"Save As…",action:"saveAs",keys:"Ctrl+Shift+S"},
+      ] : [{label:"Save to project…",action:"save"}]),
+      {label:"Project recovery…",action:"recovery"},
+    ]).map(({label,action,...shortcut}) => {
       const enabled = action === "open" ? projectMenu.openEnabled : projectMenu.enabled;
       return {
-        label, disabled: !enabled,
+        label, ...shortcut, disabled: !enabled,
         title: enabled ? label : action === "open" ? "Wait for the signed-in Scope workspace to connect." : "Select an authorised project and wait for the editor to connect.",
         onSelect: () => {
           if (enabled && isScopeWorkspace()) window.parent.postMessage({ type: projectMenuChannel, action }, projectParent);
@@ -126,7 +142,6 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
       };
     }),
   ] : [];
-
 
   useEffect(() => setSub(null), [open]);
 
@@ -163,7 +178,7 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
       <nav className="menu" aria-label="Menu" ref={navRef}>
         {shown.map((m) => {
           const baseItems = menus![m]!;
-          // Keep the existing local Open, Save and Save As commands, followed by Scope project storage.
+          // Keep local Open and Download separate from the Scope project commands.
           const firstSeparator = baseItems.indexOf("-");
           const items = m === "File" && projectEntries.length
             ? firstSeparator < 0 ? [...baseItems, ...projectEntries] : [...baseItems.slice(0, firstSeparator), ...projectEntries, ...baseItems.slice(firstSeparator)]
