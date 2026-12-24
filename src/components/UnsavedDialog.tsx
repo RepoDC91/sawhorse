@@ -7,6 +7,7 @@
 import { useId } from "react";
 import { UNSAVED_LABELS, type UnsavedPrompt } from "../io/unsaved";
 import { Modal } from "./Modal";
+import { isScopeWorkspace } from "../lib/scopeWorkspace";
 
 export function UnsavedDialog({ prompt }: { prompt: UnsavedPrompt }) {
   const id = useId();
@@ -18,7 +19,7 @@ export function UnsavedDialog({ prompt }: { prompt: UnsavedPrompt }) {
       {prompt.saving === null ? (
         <div className="btnrow">
           <button type="button" className="btn primary" data-autofocus="" onClick={() => prompt.choose("save")}>
-            {UNSAVED_LABELS.save}
+            {isScopeWorkspace() ? "Download .shz" : UNSAVED_LABELS.save}
           </button>
           <button type="button" className="btn" onClick={() => prompt.choose("discard")}>
             {UNSAVED_LABELS.discard}
