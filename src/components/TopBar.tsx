@@ -94,7 +94,7 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
   const navRef = useRef<HTMLElement>(null);
   // Scope host authorises the native File menu entries; standalone Sawhorse and
   // preview remain local-only. The protocol contains no identity or file bytes.
-  const [projectMenu, setProjectMenu] = useState<{ enabled: boolean; openEnabled: boolean; projectSaveCommands: boolean } | null>(null);
+  const [projectMenu, setProjectMenu] = useState<{ enabled: boolean; saveEnabled: boolean; openEnabled: boolean; projectSaveCommands: boolean } | null>(null);
   const projectMenuChannel = "scope.model.project-menu.v1";
   const projectParent = "https://model.scope.cloud";
   useEffect(() => {
@@ -103,7 +103,7 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
       if (event.source !== window.parent || event.origin !== projectParent ||
           event.data?.type !== projectMenuChannel || event.data?.action !== "state" ||
           typeof event.data?.enabled !== "boolean") return;
-      setProjectMenu({ enabled: event.data.enabled, openEnabled: typeof event.data.openEnabled === "boolean" ? event.data.openEnabled : event.data.enabled, projectSaveCommands: event.data.projectSaveCommands === true });
+      setProjectMenu({ enabled: event.data.enabled, saveEnabled: typeof event.data.saveEnabled === "boolean" ? event.data.saveEnabled : event.data.enabled, openEnabled: typeof event.data.openEnabled === "boolean" ? event.data.openEnabled : event.data.enabled, projectSaveCommands: event.data.projectSaveCommands === true });
       window.parent.postMessage({ type: projectMenuChannel, action: "ready", browse: true }, projectParent);
     };
     window.addEventListener("message", receive);
@@ -116,7 +116,7 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
     const keydown = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "s") return;
       e.preventDefault(); e.stopImmediatePropagation();
-      if (e.repeat || !projectMenu.enabled || document.querySelector('[aria-modal="true"]')) return;
+      if (e.repeat || !projectMenu.saveEnabled || document.querySelector('[aria-modal="true"]')) return;
       window.parent.postMessage({type:projectMenuChannel,action:e.shiftKey ? "saveAs" : "save"},projectParent);
     };
     window.addEventListener("keydown",keydown,true);
@@ -132,10 +132,10 @@ export function TopBar({ view, onView, credits, showCredits = true, creditsState
       ] : [{label:"Save to project…",action:"save"}]),
       {label:"Project recovery…",action:"recovery"},
     ]).map(({label,action,...shortcut}) => {
-      const enabled = action === "open" ? projectMenu.openEnabled : projectMenu.enabled;
+      const enabled = action === "open" ? projectMenu.openEnabled : action === "recovery" ? projectMenu.enabled : projectMenu.saveEnabled;
       return {
         label, ...shortcut, disabled: !enabled,
-        title: enabled ? label : action === "open" ? "Wait for the signed-in Scope workspace to connect." : "Select an authorised project and wait for the editor to connect.",
+        title: enabled ? label : action === "recovery" ? "Select an authorised project and wait for the editor to connect." : "Wait for the signed-in Scope workspace to connect.",
         onSelect: () => {
           if (enabled && isScopeWorkspace()) window.parent.postMessage({ type: projectMenuChannel, action }, projectParent);
         },
