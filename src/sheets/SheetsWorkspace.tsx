@@ -10,6 +10,7 @@ import type { EditResult, KernelClient } from "../kernel/client";
 import type { CameraSpec, DimKind, ItemKind, Scale, SheetRow, SheetSetup, ViewportSource } from "../kernel/sheetTypes";
 import type { KernelOp, SceneDef } from "../kernel/types";
 import { sniffImage, texturePathFor, toBase64 } from "../lib/looks";
+import { isScopeBuild } from "../lib/scopeBuild";
 import { runSheetExport } from "./runExport";
 import { DEFAULT_COLUMNS, IN, ITEM_NAMES, canBeToScale, captionFor, fittingScale, newSetup, scaleLabel, sourceLabel } from "./paper";
 import type { Href, SheetRender } from "./render";
@@ -138,14 +139,17 @@ export function SheetsWorkspace(props: SheetsWorkspaceProps) {
   // ---- edits --------------------------------------------------------------------------
   const addSheet = useCallback(async () => {
     const name = nextSheetName(sheets.map((s) => s.sheet.name));
-    const r = await apply({ op: "add_sheet", setup: newSetup(name, props.metric) }, () => `${name} added: ${props.metric ? "A4" : "Letter"} landscape with a title block. Place a viewport with the View tool.`);
+    const previous = sheets.find((s) => s.id === activeId)?.sheet ?? sheets.at(-1)?.sheet;
+    const setup = newSetup(name, props.metric, isScopeBuild(), previous?.title);
+    const paper = setup.paper.kind === "letter" ? "Letter" : setup.paper.kind.toUpperCase();
+    const r = await apply({ op: "add_sheet", setup }, () => `${name} added: ${paper} landscape with a title block. Place a viewport with the View tool.`);
     if (r?.outcome.kind === "sheet_added") {
       setActive(r.outcome.sheet);
       setSelection([]);
       setToolState("viewport");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sheets, apply, props.metric]);
+  }, [sheets, activeId, apply, props.metric]);
 
   const setSetup = (id: number, setup: SheetSetup) => apply({ op: "set_sheet", sheet: id, setup }, () => `${setup.name} changed.`);
   const sheetName = (id: number) => sheets.find((s) => s.id === id)?.sheet.name ?? "The sheet";

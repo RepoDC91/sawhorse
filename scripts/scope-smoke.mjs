@@ -74,6 +74,88 @@ try {
   await chooser.setFiles({ name: download.suggestedFilename(), mimeType: "application/octet-stream", buffer: saved });
   await assertBox();
 
+  // Professional metric drawing sheets, using the same kernel and native document.
+  const modelMode = page.locator('.sheet-tabs .mode-switch [data-mode="model"]');
+  const sheetsMode = page.locator('.scenes:not(.sheet-tabs) .mode-switch [data-mode="sheets"]');
+  const addSheet = page.getByRole("button", { name: "Add a sheet", exact: true }).first();
+  const paperSelect = page.getByRole("combobox", { name: "Paper size" });
+  const sheetText = page.getByTestId("sheet-svg").locator("text");
+  const waitPaper = (w,h) => page.waitForFunction(([w,h]) => {
+    const r = window.__sawhorse.sheet.render();
+    return r && Math.abs(r.size[0]-w)<1e-9 && Math.abs(r.size[1]-h)<1e-9;
+  },[w,h]);
+  const sheetField = async (name,value) => {
+    const f = page.getByRole("textbox",{name,exact:true});
+    await f.fill(value);
+    await f.press("Enter");
+    await sheetText.filter({hasText:value}).first().waitFor({state:"attached"});
+  };
+  await sheetsMode.click();
+  await addSheet.click();
+  await waitPaper(.420,.297);
+  assert.equal(await paperSelect.inputValue(),"a3");
+  await page.getByRole("combobox", {name:"Shows"}).selectOption("std:top");
+  const [p,q] = await page.evaluate(() => [[.04,.04],[.24,.16]].map(p => window.__sawhorse.sheet.toClient(p)));
+  assert.ok(p && q);
+  await page.mouse.move(p[0],p[1]);
+  await page.mouse.down();
+  await page.mouse.move(q[0],q[1],{steps:8});
+  await page.mouse.up();
+  const scale = page.getByTestId("item-props").getByRole("combobox",{name:"Scale"});
+  await scale.selectOption("1:100");
+  await page.waitForFunction(() => window.__sawhorse.sheet.render()?.viewports[0]?.factor === .01);
+  await sheetText.filter({hasText:"PLAN 1:100"}).first().waitFor({state:"attached"});
+  await sheetField("Project","Scope sheet QA");
+  await sheetField("Drawn by","DC");
+  await sheetField("Title","General arrangement");
+  await sheetField("Sheet","A-001");
+  await sheetField("Revision","P01");
+  await page.screenshot({path:"scope-smoke/architectural-a3.png"});
+  await addSheet.click();
+  await page.locator('.sheet-tabs [data-sheet="Sheet 2"][aria-selected="true"]').waitFor();
+  await page.getByRole("textbox",{name:"Project",exact:true}).waitFor();
+  await page.waitForFunction(() => document.querySelector('input[aria-label="Project"]')?.value === "Scope sheet QA");
+  assert.equal(await page.getByRole("textbox",{name:"Drawn by",exact:true}).inputValue(),"DC");
+  assert.equal(await page.getByRole("textbox",{name:"Revision",exact:true}).inputValue(),"");
+  assert.equal(await page.getByRole("textbox",{name:"Sheet",exact:true}).inputValue(),"");
+  await paperSelect.selectOption("a0");
+  await waitPaper(1.189,.841);
+  await paperSelect.selectOption("a1");
+  await waitPaper(.841,.594);
+  await page.getByRole("radio",{name:"Portrait"}).click();
+  await waitPaper(.594,.841);
+  await page.getByRole("radio",{name:"Landscape"}).click();
+  await waitPaper(.841,.594);
+  await sheetField("Title","Elevations");
+  const [sheetPdf] = await Promise.all([page.waitForEvent("download"),page.locator('[data-export="pdf-all"]').click()]);
+  const pdfBytes = readFileSync(await sheetPdf.path()).toString("latin1");
+  assert.ok(pdfBytes.startsWith("%PDF-"));
+  const sizes = [...pdfBytes.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)].map(m=>[Number(m[1]),Number(m[2])]);
+  assert.equal(sizes.length,2);
+  for (const [i,[w,h]] of [[.420,.297],[.841,.594]].entries()) {
+    assert.ok(Math.abs(sizes[i][0]-w*72/.0254)<.1 && Math.abs(sizes[i][1]-h*72/.0254)<.1,"PDF page size must equal sheet paper size");
+  }
+  await modelMode.click();
+  await assertBox();
+  const [drawingDownload] = await Promise.all([page.waitForEvent("download"),page.keyboard.press("Control+s")]);
+  const drawingFile = readFileSync(await drawingDownload.path());
+  await menu("File","New");
+  await page.waitForSelector('main.vp[data-objects="0"]');
+  const [drawingChooser] = await Promise.all([page.waitForEvent("filechooser"),menu("File","Open")]);
+  await drawingChooser.setFiles({name:"Drawing sheets.shz",mimeType:"application/octet-stream",buffer:drawingFile});
+  await assertBox();
+  await sheetsMode.click();
+  await page.locator('.sheet-tabs [data-sheet="Sheet 2"]').click();
+  await waitPaper(.841,.594);
+  assert.equal(await paperSelect.inputValue(),"a1");
+  await page.locator('.sheet-tabs [data-sheet="Sheet 1"]').click();
+  await waitPaper(.420,.297);
+  await page.waitForFunction(() => window.__sawhorse.sheet.render()?.viewports[0]?.factor === .01);
+  await sheetText.filter({hasText:"General arrangement"}).first().waitFor({state:"attached"});
+  await sheetText.filter({hasText:"PLAN 1:100"}).first().waitFor({state:"attached"});
+  console.log("Professional sheets: A3 default, A0 and A1, metric viewport scale, inherited project fields, vector multi-page PDF sizes and native roundtrip passed.");
+  await modelMode.click();
+
   // A separate dark browser context also starts in Scope's metric mode.
   const dark = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
   const darkPage = await dark.newPage();

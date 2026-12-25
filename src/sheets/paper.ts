@@ -3,6 +3,7 @@
 // anything (the kernel stays the judge: every edit is an op it validates).
 import type { CutColumn, ItemKind, LengthFormat, PaperSize, PaperSizeKind, PaperUnits, Scale, SheetSetup, StdView, ViewportSource } from "../kernel/sheetTypes";
 import { parseNumber } from "../lib/units";
+import { isScopeBuild } from "../lib/scopeBuild";
 
 /** What the pane needs of a scene. */
 export interface SceneLike {
@@ -23,6 +24,35 @@ export const PAPERS: { kind: PaperSizeKind; label: string; size: [number, number
   { kind: "custom", label: "Custom", size: [0, 0] },
 ];
 
+/** Scope's larger ISO presets use the existing custom paper representation, so earlier
+ * versions still open and render them at the same physical dimensions. */
+export type PaperChoice = PaperSizeKind | "a1" | "a0";
+const LARGE_ISO = [
+  { kind: "a1", label: "A1 (594 x 841 mm)", size: [594 * MM, 841 * MM] },
+  { kind: "a0", label: "A0 (841 x 1189 mm)", size: [841 * MM, 1189 * MM] },
+] as const;
+export function paperOptions(scope = isScopeBuild()): { kind: PaperChoice; label: string }[] {
+  return scope ? [...PAPERS.filter((p) => p.kind.startsWith("a")), ...LARGE_ISO, ...PAPERS.filter((p) => !p.kind.startsWith("a"))] : PAPERS;
+}
+export function paperChoice(p: PaperSize, scope = isScopeBuild()): PaperChoice {
+  if (scope && p.kind === "custom") {
+    const preset = LARGE_ISO.find((x) => Math.abs(x.size[0] - p.width) < 1e-9 && Math.abs(x.size[1] - p.height) < 1e-9);
+    if (preset) return preset.kind;
+  }
+  return p.kind;
+}
+export function paperFromChoice(choice: PaperChoice, current: PaperSize): PaperSize {
+  if (choice === "a1" || choice === "a0") {
+    const [width, height] = LARGE_ISO.find((x) => x.kind === choice)!.size;
+    return { kind: "custom", width, height };
+  }
+  if (choice === "custom") {
+    const [width, height] = portrait(current);
+    return { kind: "custom", width, height };
+  }
+  return { kind: choice };
+}
+
 /** Portrait width and height of a paper size, metres. */
 export function portrait(p: PaperSize): [number, number] {
   if (p.kind === "custom") return [p.width, p.height];
@@ -37,12 +67,15 @@ export function paperSize(s: SheetSetup): [number, number] {
 
 /** A new sheet's setup: the kernel's default (Letter landscape, inches, half-inch margins,
  * a 1/8 in grid, fractions to 1/16 in, the title block on), or A4 landscape in millimetres
- * for a metric model. */
-export function newSetup(name: string, metric: boolean): SheetSetup {
+ * for a metric model (A3 in Scope). */
+export function newSetup(name: string, metric: boolean, scope = isScopeBuild(), previousTitle?: SheetSetup["title"]): SheetSetup {
+  // Only project-wide details carry between Scope sheets; drawing titles, numbers,
+  // revisions, dates and scale annotations always belong to the new drawing.
+  const title = { show: true, ...(scope && previousTitle?.project ? { project: previousTitle.project } : {}), ...(scope && previousTitle?.drawn_by ? { drawn_by: previousTitle.drawn_by } : {}) };
   if (metric) {
-    return { name, paper: { kind: "a4" }, landscape: true, margins: [10 * MM, 10 * MM, 10 * MM, 10 * MM], units: "millimetres", grid: 2.5 * MM, format: { kind: "millimetres", places: 0 }, title: { show: true } };
+    return { name, paper: { kind: scope ? "a3" : "a4" }, landscape: true, margins: [10 * MM, 10 * MM, 10 * MM, 10 * MM], units: "millimetres", grid: 2.5 * MM, format: { kind: "millimetres", places: 0 }, title };
   }
-  return { name, paper: { kind: "letter" }, landscape: true, margins: [0.5 * IN, 0.5 * IN, 0.5 * IN, 0.5 * IN], units: "inches", grid: IN / 8, format: { kind: "fraction", den: 16 }, title: { show: true } };
+  return { name, paper: { kind: "letter" }, landscape: true, margins: [0.5 * IN, 0.5 * IN, 0.5 * IN, 0.5 * IN], units: "inches", grid: IN / 8, format: { kind: "fraction", den: 16 }, title };
 }
 
 // ---- scales -----------------------------------------------------------------------------
@@ -57,14 +90,18 @@ export const STANDARD_SCALES: Scale[] = [
  * them first, and its new views and Fit scale pick from them alone. */
 export const METRIC_SCALES: Scale[] = [1, 2, 5, 10, 20, 50].map((n): Scale => ({ kind: "ratio", paper: 1, model: n }));
 
+/** Drawing scales for details, plans, elevations and site/location drawings in Scope. */
+export const SCOPE_METRIC_SCALES: Scale[] = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 1250, 2500].map((n): Scale => ({ kind: "ratio", paper: 1, model: n }));
+
 /** The Scale menu's groups, in order. A metric document lists a scale of both sets once,
  * with the metric ones. */
-export function scaleGroups(metric: boolean): { label: string; scales: Scale[] }[] {
+export function scaleGroups(metric: boolean, scope = isScopeBuild()): { label: string; scales: Scale[] }[] {
   const ratios = STANDARD_SCALES.filter((s) => s.kind === "ratio");
   const architect = { label: "Architectural", scales: STANDARD_SCALES.filter((s) => s.kind === "architect") };
   if (!metric) return [{ label: "Ratio", scales: ratios }, architect];
-  const listed = new Set(METRIC_SCALES.map(scaleKey));
-  return [{ label: "Metric", scales: METRIC_SCALES }, { label: "Inch", scales: ratios.filter((s) => !listed.has(scaleKey(s))) }, architect];
+  const metricScales = scope ? SCOPE_METRIC_SCALES : METRIC_SCALES;
+  const listed = new Set(metricScales.map(scaleKey));
+  return [{ label: "Metric", scales: metricScales }, { label: "Inch", scales: ratios.filter((s) => !listed.has(scaleKey(s))) }, architect];
 }
 
 /** Paper metres per model metre (null: not to scale). */
@@ -108,10 +145,10 @@ export const scaleKey = (s: Scale) => scaleLabel(s);
  * kernel's (architectural scales for inch sheets showing buildings-size things is rare in a
  * shop: ratios first, then the architect scales). When even the smallest is too large, 1 to
  * the whole number that fits. */
-export function fittingScale(factor: number, metric: boolean): Scale {
+export function fittingScale(factor: number, metric: boolean, scope = isScopeBuild()): Scale {
   let best: Scale | null = null;
   let bestF = 0;
-  for (const s of metric ? METRIC_SCALES : STANDARD_SCALES) {
+  for (const s of metric ? (scope ? SCOPE_METRIC_SCALES : METRIC_SCALES) : STANDARD_SCALES) {
     const f = scaleFactor(s)!;
     if (f <= factor * (1 + 1e-9) && f > bestF) {
       best = s;

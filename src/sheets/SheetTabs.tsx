@@ -101,7 +101,7 @@ export function SheetTabs({ lead, sheets, active, onGo, onAdd, onRename, onMove,
           ),
         )}
       </div>
-      <button type="button" className="scene-add" aria-label="Add a sheet" title="Add a sheet (Letter landscape, title block on)" onClick={() => onAdd()}>
+      <button type="button" className="scene-add" aria-label="Add a sheet" title="Add a sheet with a title block" onClick={() => onAdd()}>
         <PanelGlyph name="plus" />
         {sheets.length ? null : <span>Sheet</span>}
       </button>

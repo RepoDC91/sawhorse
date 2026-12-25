@@ -6,7 +6,7 @@ import { newSetup } from "./paper";
 import { SheetsPane, setupOf, viewportScaleFor, type SheetsPaneProps } from "./SheetsPane";
 import { ModeSwitch, SheetTabs } from "./SheetTabs";
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
 const IN = 0.0254;
 
@@ -51,6 +51,25 @@ function props(over: Partial<SheetsPaneProps> = {}): SheetsPaneProps {
 }
 
 describe("Sheets pane", () => {
+  it("offers Scope ISO papers and architectural scales in the existing sheet controls", () => {
+    vi.stubEnv("VITE_SCOPE_MODEL", "1");
+    const row = sheet();
+    row.sheet = { ...row.sheet, ...newSetup("Plan", true) };
+    const p = props({ sheets: [row], metric: true, selection: [1] });
+    const { rerender } = render(<SheetsPane {...p} />);
+    const paper = screen.getByRole("combobox", { name: "Paper size" });
+    expect((paper as HTMLSelectElement).value).toBe("a3");
+    expect(within(paper).getByRole("option", { name: "A1 (594 x 841 mm)" })).toBeTruthy();
+    fireEvent.change(paper, { target: { value: "a0" } });
+    const next = (p.onSetup as ReturnType<typeof vi.fn>).mock.calls.at(-1)![1];
+    expect(next.paper).toEqual({ kind: "custom", width: 0.841, height: 1.189 });
+    rerender(<SheetsPane {...p} sheets={[{ ...row, sheet: { ...row.sheet, ...next } }]} />);
+    expect((paper as HTMLSelectElement).value).toBe("a0");
+    const scale = within(screen.getByTestId("item-props")).getByRole("combobox", { name: "Scale" });
+    fireEvent.change(scale, { target: { value: "1:100" } });
+    expect(p.onSetItem).toHaveBeenLastCalledWith(1, expect.objectContaining({ scale: { kind: "ratio", paper: 1, model: 100 }, caption: "FRONT ELEVATION 1:100" }));
+  });
+
   it("changes the paper as one edit per change", () => {
     const p = props();
     render(<SheetsPane {...p} />);

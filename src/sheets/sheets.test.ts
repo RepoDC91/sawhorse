@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IN, MM, canBeToScale, captionFor, fittingScale, localDate, newSetup, paperSize, paperText, parsePaper, scaleFactor, scaleLabel, METRIC_SCALES, STANDARD_SCALES } from "./paper";
+import { IN, MM, canBeToScale, captionFor, fittingScale, localDate, newSetup, paperChoice, paperFromChoice, paperOptions, paperSize, paperText, parsePaper, scaleFactor, scaleGroups, scaleLabel, METRIC_SCALES, STANDARD_SCALES, SCOPE_METRIC_SCALES } from "./paper";
 import { circumcentre, dimOffset, dimPreview, hitItem, modelToPaper, sheetLayers, sheetSvg, snapPoint, toDrawing, toPaper, type SheetRender, type ViewportInfo } from "./render";
 import { nextSheetName } from "./SheetsWorkspace";
 import { PT, crc32, pngDpi, sheetsPdf, withDpi } from "./exports";
@@ -44,6 +44,49 @@ describe("paper", () => {
     const a4 = newSetup("A", true);
     expect(paperSize(a4)[0]).toBeCloseTo(297 * MM, 12);
     expect(a4.units).toBe("millimetres");
+  });
+
+  it("starts Scope metric sheets at A3 landscape, keeping existing formats and project details", () => {
+    const previous = { show: false, project: "Interior refurbishment", drawn_by: "DC", title: "Plan", sheet: "A-001", revision: "P01", date: "2026-12-24", scale: "1:50" };
+    const s = newSetup("Sheet 2", true, true, previous);
+    expect(s.paper).toEqual({ kind: "a3" });
+    expect(paperSize(s)).toEqual([420 * MM, 297 * MM]);
+    expect(s.units).toBe("millimetres");
+    expect(s.title).toEqual({ show: true, project: "Interior refurbishment", drawn_by: "DC" });
+    expect(newSetup("Sheet 2", true, false, previous).title).toEqual({ show: true });
+    expect(newSetup("Sheet 2", true, false).paper.kind).toBe("a4");
+    expect(newSetup("Sheet 2", false, true).paper.kind).toBe("letter");
+  });
+
+  it("uses backward-compatible custom dimensions for the large ISO paper presets", () => {
+    const s = newSetup("Sheet 1", true, true);
+    expect(paperOptions(true).map((p) => p.kind)).toEqual(["a4", "a3", "a2", "a1", "a0", "letter", "legal", "tabloid", "custom"]);
+    expect(paperOptions(false).some((p) => p.kind === "a1" || p.kind === "a0")).toBe(false);
+    for (const [kind, w, h] of [["a1", 594, 841], ["a0", 841, 1189]] as const) {
+      const paper = paperFromChoice(kind, s.paper);
+      expect(paper).toEqual({ kind: "custom", width: w * MM, height: h * MM });
+      expect(paperChoice(paper, true)).toBe(kind);
+      expect(paperChoice(paper, false)).toBe("custom");
+      expect(paperSize({ ...s, paper })).toEqual([h * MM, w * MM]);
+      expect(paperSize({ ...s, paper, landscape: false })).toEqual([w * MM, h * MM]);
+    }
+    const custom = { kind: "custom", width: 0.31, height: 0.57 } as const;
+    expect(paperChoice(custom, true)).toBe("custom");
+    expect(paperFromChoice("custom", custom)).toEqual(custom);
+  });
+
+  it("uses the same Scope architectural scales for selection and fitting", () => {
+    const labels = ["1:1", "1:2", "1:5", "1:10", "1:20", "1:25", "1:50", "1:100", "1:200", "1:500", "1:1000", "1:1250", "1:2500"];
+    expect(SCOPE_METRIC_SCALES.map(scaleLabel)).toEqual(labels);
+    expect(scaleGroups(true, true)[0].scales.map(scaleLabel)).toEqual(labels);
+    for (const [i, s] of SCOPE_METRIC_SCALES.entries()) {
+      const f = scaleFactor(s)!;
+      expect(scaleLabel(fittingScale(f, true, true))).toBe(labels[i]);
+      expect(scaleLabel(fittingScale(f * (1 - 1e-6), true, true))).toBe(labels[i + 1] ?? "1:2501");
+    }
+    expect(scaleLabel(fittingScale(1 / 75, true, true))).toBe("1:100");
+    expect(scaleLabel(fittingScale(1 / 75, true, false))).toBe("1:75");
+    expect(scaleLabel(fittingScale(1 / 8, false, true))).toBe("1:8");
   });
 
   it("writes scales as the kernel does and picks the one that fits", () => {

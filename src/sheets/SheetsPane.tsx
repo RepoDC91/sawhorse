@@ -4,9 +4,9 @@
 // lengths), the title block, and printing and exporting. Text fields change the sheet when
 // they are left or Enter is pressed, so one edit is one undo step, not one per letter.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { CutColumn, DimKind, DimStyle, ItemKind, LengthFormat, PaperSizeKind, Scale, SheetRow, SheetSetup, TitleBlock, ViewportSource } from "../kernel/sheetTypes";
+import type { CutColumn, DimKind, DimStyle, ItemKind, LengthFormat, Scale, SheetRow, SheetSetup, TitleBlock, ViewportSource } from "../kernel/sheetTypes";
 import type { SceneDef } from "../kernel/types";
-import { CUT_COLUMNS, FORMATS, ITEM_NAMES, PAPERS, STD_VIEWS, canBeToScale, captionFor, formatKey, localDate, paperSize, paperText, parsePaper, scaleGroups, scaleKey, scaleLabel, sourceLabel } from "./paper";
+import { CUT_COLUMNS, FORMATS, ITEM_NAMES, STD_VIEWS, canBeToScale, captionFor, formatKey, localDate, newSetup, paperChoice, paperFromChoice, paperOptions, paperSize, paperText, parsePaper, scaleGroups, scaleKey, scaleLabel, sourceLabel, type PaperChoice } from "./paper";
 import type { SheetRender } from "./render";
 import type { SheetToolId } from "./SheetCanvas";
 
@@ -472,7 +472,7 @@ export function SheetsPane(props: SheetsPaneProps) {
       </div>
       <section className="pane sheets-pane" role="tabpanel" aria-labelledby="tab-sheet">
         {!row || !setup ? (
-          <p className="placeholder">No sheet yet. Add one with the + beside the sheet tabs: a Letter page in landscape with a title block, ready for viewports of the model.</p>
+          <p className="placeholder">No sheet yet. Add one with the + beside the sheet tabs: a {props.metric ? newSetup("", true).paper.kind.toUpperCase() : "Letter"} landscape page with a title block, ready for views of the model.</p>
         ) : (
           <>
             {tool === "viewport" ? (
@@ -519,16 +519,13 @@ export function SheetsPane(props: SheetsPaneProps) {
                 <span>Size</span>
                 <select
                   aria-label="Paper size"
-                  value={setup.paper.kind}
+                  value={paperChoice(setup.paper)}
                   onChange={(e) => {
-                    const kind = e.currentTarget.value as PaperSizeKind;
-                    if (kind === "custom") {
-                      const [w, h] = paperSize({ ...setup, landscape: false });
-                      put({ paper: { kind: "custom", width: w, height: h } });
-                    } else put({ paper: { kind } });
+                    const choice = e.currentTarget.value as PaperChoice;
+                    put((s) => ({ paper: paperFromChoice(choice, s.paper) }));
                   }}
                 >
-                  {PAPERS.map((p) => (
+                  {paperOptions().map((p) => (
                     <option key={p.kind} value={p.kind}>
                       {p.label}
                     </option>
