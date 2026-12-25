@@ -2,8 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { readPdf } from "../src/cutlist/pdf";
 import { pngDpi } from "../src/sheets/exports";
-import { goldenShz, openShz } from "./shz";
-import { box, clickAt, ready, type } from "./helpers";
+import { buildShz, goldenShz, openShz } from "./shz";
+import { box, clickAt, ready, setUnits, type } from "./helpers";
 
 // Drawing sheets (lane 12) through the browser build: the sheet golden laid out by the
 // kernel on the canvas; then a sheet built from nothing on the bookshelf with every tool
@@ -193,6 +193,65 @@ test("build a sheet of the bookshelf with every tool, edit it, undo, and save it
   for (const t of ["36&quot;", "72&quot;", "17 1/4&quot;", "CUT LIST", "Walnut, oil finish", "Bookshelf, walnut"]) expect(svg).toContain(`>${t}<`);
 });
 
+test("a metric document's views come in at metric scales; a placed view keeps its scale when the units change (#195)", async ({ page }) => {
+  test.setTimeout(90_000);
+  const shz = await goldenShz("cutlist", [], (o) => o.op !== "set_hidden" && !(o.op === "copy" && (o as unknown as { xform: { linear: number[][] } }).xform.linear[0][0] < 0));
+  await openShz(page, shz, 9, "bookshelf.shz");
+  await setUnits(page, "mm");
+  await page.getByRole("button", { name: "Front", exact: true }).click();
+  await expect(page.locator("main.vp")).toHaveAttribute("data-projection", "parallel");
+  await sheetsMode(page);
+  await page.getByRole("button", { name: "Add a sheet", exact: true }).first().click();
+  await expect.poll(async () => (await render(page))?.size[0]).toBeCloseTo(0.297, 9);
+  const place = async (shows: string, a: P2, b: P2) => {
+    await page.locator('.tool[data-sheet-tool="viewport"]').click();
+    await page.getByRole("combobox", { name: "Shows" }).selectOption(shows);
+    await drag(page, a, b);
+  };
+  const factors = async () => (await render(page))?.viewports.map((v) => Math.round(1 / v.factor));
+  const scale = page.getByTestId("item-props").getByRole("combobox", { name: "Scale" });
+
+  // 72 in (1,829 mm) in 170 mm of paper: 1:12 fits, and a metric view takes 1:20.
+  await place("std:front", [0.02, 0.015], [0.12, 0.185]);
+  await expect(hint(page)).toContainText("Viewport: Front at 1:20");
+  expect(texts(await render(page))).toContain("FRONT ELEVATION 1:20");
+  await expect(scale).toHaveValue("1:20");
+  await expect(scale.locator("optgroup").first().locator("option")).toHaveText(["1:1", "1:2", "1:5", "1:10", "1:20", "1:50"]);
+  // The title block and an export say it too.
+  expect(texts(await render(page))).toContain("1:20");
+  const download = page.waitForEvent("download");
+  await page.locator('[data-testid="sheet-export"]').getByRole("button", { name: "SVG", exact: true }).click();
+  const svg = readFileSync(await (await download).path(), "utf8");
+  for (const t of ["FRONT ELEVATION 1:20", "1:20"]) expect(svg).toContain(`>${t}<`);
+  await scale.selectOption("1:10");
+  await expect.poll(factors).toEqual([10]);
+
+  // Inches: the view keeps 1:10, and a new view and Fit scale pick from the inch scales.
+  await setUnits(page, "frac-in");
+  await expect(scale).toHaveValue("1:10");
+  expect(await factors()).toEqual([10]);
+  await expect(scale.locator("optgroup").first().locator("option")).toHaveText(["1:1", "1:2", "1:4", "1:8", "1:12", "1:16", "1:24", "1:48"]);
+  await page.getByRole("button", { name: "Fit scale" }).click();
+  await expect.poll(factors).toEqual([12]);
+  await place("std:front", [0.14, 0.015], [0.24, 0.185]);
+  await expect.poll(factors).toEqual([12, 12]);
+
+  // Metric again: both keep 1:12 until Fit scale or Use 3D view is pressed.
+  await setUnits(page, "cm");
+  await expect(scale).toHaveValue("1:12");
+  expect(await factors()).toEqual([12, 12]);
+  await page.getByRole("button", { name: "Fit scale" }).click();
+  await expect.poll(factors).toEqual([12, 20]);
+  expect(texts(await render(page))).toEqual(expect.arrayContaining(["FRONT ELEVATION 1:12", "FRONT ELEVATION 1:20"]));
+  await scale.selectOption("1:50");
+  await expect.poll(factors).toEqual([12, 50]);
+  await setUnits(page, "m");
+  await expect(scale).toHaveValue("1:50");
+  await page.getByRole("button", { name: "Use 3D view" }).click();
+  await expect(hint(page)).toContainText("Viewport shows the 3D view at 1:20");
+  await expect.poll(factors).toEqual([12, 20]);
+});
+
 test("the sheet golden out as PDF (its dimension strings are text in it), DXF, PNG and print", async ({ page }) => {
   test.setTimeout(90_000);
   await openShz(page, await goldenShz("sheet"), 9, "sheet.shz");
@@ -320,6 +379,77 @@ test("a dimension on the model follows it when the model changes; a click on it 
   await page.screenshot({ path: "test-results/sheets-dimension-follows.png" });
 });
 
+test("a board turned 30 degrees and back draws all four of its lines in a view (#193)", async ({ page }) => {
+  test.setTimeout(60_000);
+  const [length, width, height] = [14 * IN, 4 * IN, IN];
+  const shz = await buildShz((apply) => {
+    apply({ op: "add_rectangle", sketch: 1, x: 0, y: 0, w: length, h: width });
+    apply({ op: "extrude", sketch: 1, region: 1, distance: height });
+    for (const deg of [30, -30]) {
+      const [c, s] = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+      apply({ op: "transform", objects: [1], xform: { linear: [[c, -s, 0], [s, c, 0], [0, 0, 1]], translation: [0, 0, 0] } });
+    }
+  });
+  await openShz(page, shz, 1, "turned.shz");
+  await sheetsMode(page);
+  await page.getByRole("button", { name: "Add a sheet", exact: true }).first().click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as W).__sawhorse.sheet.tool())).toBe("viewport");
+  await page.getByRole("combobox", { name: "Shows" }).selectOption("std:back");
+  await drag(page, [0.75 * IN, 0.75 * IN], [8.75 * IN, 3.75 * IN]);
+  await expect(hint(page)).toContainText("Viewport: Back at");
+  const r = (await render(page))!;
+  const view = r.items.find((i) => i.kind === "viewport")!;
+  // The lines in the view's frame (its caption has a line of its own, under it).
+  const [x, y, w, h] = r.viewports[0].rect;
+  const inside = (p: P2) => p[0] > x && p[0] < x + w && p[1] > y && p[1] < y + h;
+  const lines = (r.prims.slice(view.prims[0], view.prims[1]).filter((p) => p.p === "line") as unknown as { a: P2; b: P2 }[]).filter((l) => inside(l.a) && inside(l.b));
+  const size = (l: { a: P2; b: P2 }) => Math.hypot(l.a[0] - l.b[0], l.a[1] - l.b[1]) / r.viewports[0].factor;
+  // The board's back: its length twice and its height twice.
+  expect(lines.map(size).sort((a, b) => a - b)).toEqual([height, height, length, length].map((x) => expect.closeTo(x, 6)));
+  // They meet at the four corners.
+  const corners = lines.flatMap((l) => [l.a, l.b]).map((p) => p.map((x) => x.toFixed(6)).join());
+  expect(new Set(corners).size).toBe(4);
+});
+
+test("a perspective view from inside a cut room is drawn on a sheet, its cut faces filled (#214)", async ({ page }) => {
+  test.setTimeout(90_000);
+  type Fill = { p: string; rings?: P2[][] };
+  // Four walls cut level at 1.2 m, and a scene looking over the cut from inside them: the wall
+  // behind the eye is cut too. The sheet's one view is the front.
+  const shz = await buildShz((apply) => {
+    apply({ op: "add_rectangle", sketch: 1, x: 0, y: 0, w: 4, h: 3 });
+    apply({ op: "add_rectangle", sketch: 1, x: 0.15, y: 0.15, w: 3.7, h: 2.7 });
+    apply({ op: "extrude", sketch: 1, region: 1, distance: 2.4 });
+    apply({ op: "add_section", origin: [2, 1.5, 1.2], normal: [0, 0, -1] });
+    apply({ op: "add_scene", scene: { name: "Inside", eye: [1, 0.8, 1.6], target: [3.5, 2.2, 1.2], up: [0, 0, 1], fov: 60, parallel: false, sections: { active: [1] } } });
+    apply({ op: "add_sheet", setup: { name: "Room", paper: { kind: "letter" }, landscape: true, margins: [0.0127, 0.0127, 0.0127, 0.0127], units: "inches", grid: 0.003175, format: { kind: "fraction", den: 16 } } });
+    apply({ op: "add_sheet_item", sheet: 1, item: { kind: "viewport", rect: [0.03, 0.03, 0.18, 0.13], source: { from: "standard", view: "front" }, scale: { kind: "nts" } } });
+  });
+  const restarted = () => page.evaluate(() => (window as unknown as { __sawhorse: { lastRestart?: object } }).__sawhorse.lastRestart ?? null);
+  const fills = async () => ((await render(page))?.prims as Fill[] | undefined)?.filter((p) => p.p === "fill").map((p) => p.rings!.length);
+  await openShz(page, shz, 1, "room.shz");
+  await page.locator(".scenes").getByRole("tab", { name: "Inside" }).click();
+  await expect(hint(page)).toContainText("Scene 'Inside'");
+  await sheetsMode(page);
+  await expect.poll(fills).toEqual([]);
+  // The front view takes the 3D view's camera: one cut face, its hole open.
+  const c = await client(page, [0.12, 0.095]);
+  await page.mouse.click(c[0], c[1]);
+  await expect.poll(() => selection(page)).toEqual([1]);
+  await page.getByRole("button", { name: "Use 3D view" }).click();
+  await expect(hint(page)).toContainText("Viewport shows the 3D view (perspective: not to scale)");
+  await expect.poll(fills).toEqual([2]);
+  await page.screenshot({ path: "test-results/sheets-214.png" });
+  // The same from the scene, on the same sheet.
+  await page.getByRole("combobox", { name: "Shows" }).selectOption("scene:Inside");
+  await expect.poll(async () => (await render(page))?.viewports.length).toBe(1);
+  await expect.poll(fills).toEqual([2]);
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  await expect.poll(fills).toEqual([]);
+  expect(await restarted()).toBeNull();
+});
+
 test("off a Mac a right-drag pans the paper too, and a Ctrl+drag is still the tool's drag (#42)", async ({ page }) => {
   // The platform as it is (Windows here, Linux in CI): nothing is said about it.
   await ready(page);
@@ -371,4 +501,28 @@ test("a right-drag pans the paper, and on macOS a Control+drag does too; neither
     expect(Math.hypot(b[0] - (a[0] - 120), b[1] - (a[1] + 50)), how).toBeLessThan(1);
     expect((await render(page))!.viewports, how).toHaveLength(0);
   }
+});
+
+test("Escape in a sheet tab's menu closes only the menu; the next one clears the selection (#213)", async ({ page }) => {
+  await openShz(page, await goldenShz("sheet"), 9, "sheet.shz");
+  await sheetsMode(page);
+  await expect.poll(async () => (await render(page))?.items.length).toBe(8);
+  await page.keyboard.press("Control+a");
+  await expect.poll(async () => (await selection(page)).length).toBe(8);
+  const menu = page.getByRole("menu", { name: "Sheet", exact: true });
+  await page.locator('.sheet-tabs [role="tab"][data-sheet="Bookshelf"]').click({ button: "right" });
+  await expect(menu).toBeVisible();
+  // Heard by a listener after the menu's: only a key the menu let through.
+  const keys = await page.evaluateHandle(() => {
+    const seen: string[] = [];
+    window.addEventListener("keydown", (e) => seen.push(e.key));
+    return seen;
+  });
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  expect(await keys.jsonValue()).toEqual([]);
+  expect(await selection(page)).toHaveLength(8);
+  await page.keyboard.press("Escape");
+  await expect.poll(async () => (await selection(page)).length).toBe(0);
+  expect(await keys.jsonValue()).toEqual(["Escape"]);
 });

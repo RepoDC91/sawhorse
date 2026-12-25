@@ -49,10 +49,6 @@ pub const PARALLEL_EPS: f64 = 1e-9;
 /// about 4.5e-5 radians apart, the sine's 1e-9 radians.
 pub const PLANES_PARALLEL: f64 = 1e-9;
 
-/// How far from unit length a face's normal may be for the self-intersection check to find
-/// its parallel faces by direction (#164); past it every face is tried.
-pub const UNIT_NORMAL: f64 = 1e-9;
-
 /// Shortest push/pull or extrude distance (same as the merge distance: anything
 /// shorter would create edges the kernel then refuses).
 pub const MIN_EXTRUDE: f64 = POINT_MERGE;
@@ -87,6 +83,26 @@ pub const MAX_COORD: f64 = 1e4;
 /// prism built on a face's own vertices). Deviations above it, up to POINT_MERGE, are
 /// drift and get snapped.
 pub const SNAP_FLOOR: f64 = 1e-12;
+
+/// The self-intersection check works a crossing of two edges out a second way when the angle
+/// between them (rad) is no more than this and either is longer than [`LONG_EDGE`] (#164): its
+/// distance between two edges can lose such a crossing to rounding.
+///
+/// Where edges `u` and `v` cross at an angle `t`, that distance is out sideways by at most
+/// `14 * 2^-53 * (|u| + |w|) / t`, `w` going from one edge's start to the other's: 14 roundings of
+/// products that nearly cancel, divided by the square of the angle and met again at the angle.
+/// The most measured, on random crossings and on ones worked toward the worst, is 6.7 of those
+/// 14 (#181). A contact can be lost once it is over 4.35e-6: that takes two edges 9e-6 apart
+/// past POINT_MERGE, and 4.58e-6 takes two POINT_MERGE apart past POINT_MERGE + PLANARITY. With
+/// `|u| + |w|` at most 69.3 km, twice the diagonal of a box of MAX_COORD, that needs an angle
+/// under 2.5e-5. This is four times that.
+pub const NEAR_PARALLEL: f64 = 1e-4;
+
+/// The shortest edge whose crossings are worked out a second way ([`NEAR_PARALLEL`]). The
+/// sideways error there is also never more than `|u| * t`, the whole edge at the angle. Both
+/// bounds pass 4.35e-6 only where `|u| * (|u| + |w|)` is over 1.2e4 square metres. `w` is no
+/// longer than the two edges together, so the longer of them is then over 63 m.
+pub const LONG_EDGE: f64 = 10.0;
 
 /// Quantum for the deterministic model hash (1 nm). Positions are rounded to this
 /// before hashing so the hash is stable across platforms and builds.

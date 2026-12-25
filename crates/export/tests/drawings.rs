@@ -2,8 +2,10 @@
 //! and side, to scale; a dimension on the drawing's own model points; the cut list as a
 //! table; and a section seen from the cut side.
 
-use glam::DVec3;
-use sawhorse_export::drawing::{DrawOptions, LineKind, StdView, ViewSource, draw, draw_scene};
+use glam::{DVec2, DVec3};
+use sawhorse_export::drawing::{
+    CameraSpec, DrawOptions, Drawing, LineKind, StdView, ViewSource, draw, draw_scene,
+};
 use sawhorse_export::table::cut_table;
 use sawhorse_kernel::Document;
 use sawhorse_kernel::cutlist::CutOptions;
@@ -821,4 +823,1049 @@ fn dimensions_in_views_not_to_scale_read_the_model() {
             .and_then(|i| i.text.clone());
         assert_eq!(got.as_deref(), Some(text.as_str()), "item {item}");
     }
+}
+
+// #193: a face seen almost edge-on hid its own edges.
+
+/// The views square to the model.
+const SQUARE: [StdView; 6] = [
+    StdView::Front,
+    StdView::Back,
+    StdView::Left,
+    StdView::Right,
+    StdView::Top,
+    StdView::Bottom,
+];
+
+/// A board `size` (x, y, z) with its lower corner at `at` on the ground.
+fn board(at: [f64; 2], size: [f64; 3]) -> Model {
+    let mut m = Model::with_ground_sketch();
+    add_board(&mut m, at, size);
+    m
+}
+
+fn add_board(m: &mut Model, at: [f64; 2], size: [f64; 3]) {
+    use sawhorse_kernel::model::OpOutcome;
+    let OpOutcome::SketchEdited { regions } = m
+        .apply(&Op::AddRectangle {
+            sketch: 1,
+            x: at[0],
+            y: at[1],
+            w: size[0],
+            h: size[1],
+        })
+        .unwrap()
+    else {
+        panic!("a rectangle makes a region")
+    };
+    m.apply(&Op::Extrude {
+        sketch: 1,
+        region: regions[0],
+        distance: size[2],
+    })
+    .unwrap();
+}
+
+fn turn(m: &mut Model, about: DVec3, axis: DVec3, angle: f64) {
+    let objects = m.objects().iter().map(|(id, _)| *id).collect();
+    m.apply(&Op::Transform {
+        objects,
+        xform: sawhorse_kernel::transform::Xform::rotation(about, axis, angle),
+        nodes: Vec::new(),
+    })
+    .unwrap();
+}
+
+/// `view` leaned by `by` radians along its right and up directions.
+fn leaned(view: StdView, by: [f64; 2]) -> ViewSource {
+    let (f, up) = view.axes();
+    let dir = (f + f.cross(up) * by[0] + up * by[1]).normalize();
+    let target = DVec3::new(0.3, 0.2, 0.4);
+    ViewSource::Camera {
+        camera: CameraSpec {
+            eye: (target - dir * 6.0).to_array(),
+            target: target.to_array(),
+            up: up.to_array(),
+            parallel: true,
+            fov: 35.0,
+        },
+    }
+}
+
+fn seen(m: &Model, source: &ViewSource) -> Drawing {
+    draw(m, source, &DrawOptions::default()).unwrap()
+}
+
+/// Points along the visible lines, in from their ends: on the drawing and in the model.
+fn dots(d: &Drawing) -> Vec<(DVec2, DVec3)> {
+    let mut out = Vec::new();
+    for l in &d.lines {
+        let (a, b) = (DVec2::from_array(l.a), DVec2::from_array(l.b));
+        if a.distance(b) < 2e-3 {
+            continue;
+        }
+        for k in 0..12 {
+            let s = (f64::from(k) + 0.5) / 12.0;
+            out.push((
+                a.lerp(b, s),
+                DVec3::from_array(l.a3).lerp(DVec3::from_array(l.b3), s),
+            ));
+        }
+    }
+    out
+}
+
+/// How many of `dots` are further than 0.1 mm from every visible line of `d`.
+fn undrawn(dots: &[(DVec2, DVec3)], d: &Drawing) -> usize {
+    let lines: Vec<(DVec2, DVec2)> = d
+        .lines
+        .iter()
+        .map(|l| (DVec2::from_array(l.a), DVec2::from_array(l.b)))
+        .collect();
+    let near = |p: DVec2, (a, b): (DVec2, DVec2)| {
+        let e = b - a;
+        let s = ((p - a).dot(e) / e.length_squared()).clamp(0.0, 1.0);
+        (a + e * s).distance(p) <= 1e-4
+    };
+    dots.iter()
+        .filter(|(p, _)| !lines.iter().any(|&l| near(*p, l)))
+        .count()
+}
+
+/// How many of `dots` a face plainly covers: more than 1 um inside its outline and more than
+/// 1 um behind it, worked out from the solids' triangles and not by the drawing's own code.
+fn covered(m: &Model, d: &Drawing, dots: &[(DVec2, DVec3)]) -> usize {
+    let mut tris = Vec::new();
+    for (id, o) in m.objects() {
+        if m.is_visible(id) {
+            let (p, ts, _) = sawhorse_export::solid_triangles(o).unwrap();
+            tris.extend(
+                ts.iter()
+                    .map(|t| t.map(|i| d.frame.project(p[i as usize]).unwrap())),
+            );
+        }
+    }
+    let covers = |t: &[DVec3; 3], p: DVec2, z: f64| {
+        let off = [(0, 1), (1, 2), (2, 0)].map(|(i, j)| {
+            let e = (t[j] - t[i]).truncate();
+            e.perp_dot(p - t[i].truncate()) / e.length()
+        });
+        let n = (t[1] - t[0]).cross(t[2] - t[0]);
+        let depth = t[0].z - (n.x * (p.x - t[0].x) + n.y * (p.y - t[0].y)) / n.z;
+        (off.iter().all(|x| *x > 1e-6) || off.iter().all(|x| *x < -1e-6)) && z > depth + 1e-6
+    };
+    dots.iter()
+        .filter(|(p, q)| {
+            let z = d.frame.project(*q).unwrap().z;
+            tris.iter().any(|t| covers(t, *p, z))
+        })
+        .count()
+}
+
+#[test]
+fn issue_193_a_board_turned_and_turned_back_draws_its_four_lines() {
+    let there = 30f64.to_radians();
+    for (at, size) in [
+        // The issue's: 14 x 4 x 1 in at the origin, and 16 x 350 x 120 mm away from it.
+        ([0.0, 0.0], [14.0 * IN, 4.0 * IN, IN]),
+        ([0.4, 0.7], [0.016, 0.35, 0.12]),
+    ] {
+        let still = board(at, size);
+        let mut m = still.clone();
+        turn(&mut m, DVec3::ZERO, DVec3::Z, there);
+        turn(&mut m, DVec3::ZERO, DVec3::Z, -there);
+        for v in SQUARE {
+            let (d, want) = (seen(&m, &std(v)), seen(&still, &std(v)));
+            assert_eq!(want.lines.len(), 4, "{v:?}");
+            assert_eq!(d.lines.len(), 4, "{size:?} {v:?}: {:?}", d.lines);
+            for (l, w) in d.lines.iter().zip(&want.lines) {
+                assert_eq!(l.kind, w.kind, "{v:?}");
+                for (p, q) in [(l.a, w.a), (l.b, w.b)] {
+                    let off = DVec2::from_array(p).distance(DVec2::from_array(q));
+                    assert!(off < 1e-9, "{v:?}: {l:?} {w:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn issue_193_a_board_off_square_by_any_small_angle_keeps_its_outline() {
+    // From rounding (1e-17 rad) to an angle that draws: at 1e-7 and 1e-8 rad the ends are
+    // wider than the drawing's tolerance, and still hid their own edges.
+    for e in 4..=17 {
+        for k in 0..12 {
+            let j = f64::from(k);
+            let at = [0.43 * j - 2.0, 0.27 * j - 1.0];
+            let size = [0.35 + 0.043 * j, 0.1 + 0.023 * j, 0.018 + 0.01 * j];
+            let still = board(at, size);
+            let mut m = still.clone();
+            turn(
+                &mut m,
+                DVec3::new(at[0], at[1], 0.0),
+                DVec3::new(0.3, 0.5, 1.0).normalize(),
+                10f64.powi(-e),
+            );
+            for v in SQUARE {
+                let lost = undrawn(&dots(&seen(&still, &std(v))), &seen(&m, &std(v)));
+                assert_eq!(lost, 0, "1e-{e} rad, board {k}, {v:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn issue_193_an_eye_almost_in_the_plane_of_a_face_keeps_the_face_s_edges() {
+    // Perspective: the eye beside the plane of the board's right end (x = 1), by nothing to
+    // 10 um, looking aslant so that its distances are not round. The front is always whole.
+    let m = board([0.0, 0.0], [1.0, 0.6, 0.3]);
+    for off in [
+        0.0, 1e-16, 1e-15, 1e-13, 1e-11, 1e-10, 1e-9, 1e-8, 1e-7, 1e-6, 1e-5,
+    ] {
+        for side in [1.0, -1.0] {
+            let x = 1.0 + side * off;
+            let d = seen(
+                &m,
+                &ViewSource::Camera {
+                    camera: CameraSpec {
+                        eye: [x, -3.0, 0.11],
+                        target: [x - 0.7, 0.0, 0.17],
+                        up: [0.0, 0.0, 1.0],
+                        parallel: false,
+                        fov: 35.0,
+                    },
+                },
+            );
+            let front = [[0.0, 0.0], [1.0, 0.0], [1.0, 0.3], [0.0, 0.3]]
+                .map(|[x, z]| d.frame.project(DVec3::new(x, 0.0, z)).unwrap().truncate());
+            let want: Vec<(DVec2, DVec3)> = (0..4)
+                .flat_map(|i| (1..10).map(move |k| (i, f64::from(k) / 10.0)))
+                .map(|(i, s)| (front[i].lerp(front[(i + 1) % 4], s), DVec3::ZERO))
+                .collect();
+            assert_eq!(undrawn(&want, &d), 0, "{off:e} {side}: {:?}", d.lines);
+        }
+    }
+}
+
+#[test]
+fn issue_193_a_rounded_corner_under_a_rounded_edge_is_whole_from_below() {
+    // The issue's second case, never turned: a cabinet top with a 25 mm corner in plan and its
+    // front rounded over. The cut of the round-over left the wall's upper corners a few
+    // roundings beside the lower ones: here the corner alone, with those of the issue's file.
+    let low = [
+        [-0.006000000000000005, 0.025],
+        [-0.005786121534345212, 0.021736845194498707],
+        [-0.005148145657226655, 0.018529523872436983],
+        [-0.004096988312782157, 0.015432914190872754],
+        [-0.0026506350946109425, 0.012499999999999997],
+        [-0.0008338335072808345, 0.009780964274781983],
+        [0.0013223304703363636, 0.007322330470336311],
+        [0.0037809642747820282, 0.005166166492719121],
+    ];
+    let high = [
+        [-0.005999999999999999, 0.025],
+        [-0.005786121534345213, 0.021736845194498713],
+        [-0.0051481456572266574, 0.018529523872436997],
+        [-0.004096988312782159, 0.01543291419087276],
+        [-0.0026506350946109473, 0.012500000000000006],
+        [-0.0008338335072808499, 0.009780964274782006],
+        [0.0013223304703363409, 0.007322330470336337],
+        [0.0037809642747820013, 0.005166166492719145],
+    ];
+    let inner = [0.0037809642747820282, 0.025];
+    let mut positions: Vec<[f64; 3]> = Vec::new();
+    for (ring, z) in [(&low, 0.925), (&high, 0.9375)] {
+        positions.extend(ring.iter().chain([&inner]).map(|p| [p[0], p[1], z]));
+    }
+    let n = low.len() as u32 + 1;
+    let mut faces: Vec<Vec<Vec<u32>>> =
+        vec![vec![(0..n).rev().collect()], vec![(n..2 * n).collect()]];
+    faces.extend((0..n).map(|k| {
+        let l = (k + 1) % n;
+        vec![vec![k, l, l + n, k + n]]
+    }));
+    let mut m = Model::with_ground_sketch();
+    let item = serde_json::json!({ "name": "Corner", "positions": positions, "faces": faces });
+    m.apply(
+        &serde_json::from_value(serde_json::json!({ "op": "import", "items": [item] })).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(m.objects().len(), 1, "a solid");
+    // From below, all of the plan's outline.
+    let d = seen(&m, &std(StdView::Bottom));
+    let plan: Vec<DVec2> = low
+        .iter()
+        .chain([&inner])
+        .map(|p| d.frame.plane_xy(DVec3::new(p[0], p[1], 0.0)))
+        .collect();
+    let want: Vec<(DVec2, DVec3)> = (0..plan.len())
+        .flat_map(|i| (1..10).map(move |k| (i, f64::from(k) / 10.0)))
+        .map(|(i, s)| (plan[i].lerp(plan[(i + 1) % plan.len()], s), DVec3::ZERO))
+        .collect();
+    assert_eq!(undrawn(&want, &d), 0, "{:?}", d.lines);
+    assert_eq!(d.lines.len(), plan.len());
+}
+
+#[test]
+fn issue_193_a_face_almost_edge_on_still_hides_what_is_well_behind_it() {
+    // An open sheet 1 m deep in the plane x = 1, seen a little off square, is a strip a few
+    // micrometres wide. Nothing else covers the left end of a board 2 m behind it. (A solid's
+    // back face would cover all that its end does.)
+    for lean in [5e-5, 2e-6] {
+        let mut m = Model::with_ground_sketch();
+        let sheet = serde_json::json!({
+            "name": "Sheet",
+            "positions": [[1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [1.0, 1.0, 0.5], [1.0, 0.0, 0.5]],
+            "faces": [[[0, 1, 2, 3]]],
+        });
+        let import = serde_json::json!({ "op": "import", "items": [sheet] });
+        m.apply(&serde_json::from_value(import).unwrap()).unwrap();
+        // The board's end at y = 3 is seen in the middle of the strip.
+        let x = 1.0 + lean * (3.0 - 0.5);
+        add_board(&mut m, [x, 3.0], [0.7, 0.2, 0.3]);
+        let source = leaned(StdView::Front, [lean, 0.0]);
+        let d = draw(&m, &source, &DrawOptions { hidden: true }).unwrap();
+        let left: Vec<LineKind> = d
+            .lines
+            .iter()
+            .filter(|l| {
+                let up = (l.a3[2] - l.b3[2]).abs() > 0.29;
+                up && (l.a3[0] - x).abs() < 1e-6 && (l.a3[1] - 3.0).abs() < 1e-6
+            })
+            .map(|l| l.kind)
+            .collect();
+        assert_eq!(left, [LineKind::Hidden], "{lean:e}: {:?}", d.lines);
+    }
+}
+
+#[test]
+fn issue_193_a_face_almost_edge_on_still_hides_what_is_well_behind_it_in_perspective() {
+    // The sheet again, with the eye beside its plane, and the board's left end 2 m behind it.
+    for off in [1e-4, -1e-4, 1e-5] {
+        let eye = [1.0 + off, -3.0, 0.11];
+        let mut m = Model::with_ground_sketch();
+        let sheet = serde_json::json!({
+            "name": "Sheet",
+            "positions": [[1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [1.0, 1.0, 0.5], [1.0, 0.0, 0.5]],
+            "faces": [[[0, 1, 2, 3]]],
+        });
+        let import = serde_json::json!({ "op": "import", "items": [sheet] });
+        m.apply(&serde_json::from_value(import).unwrap()).unwrap();
+        // Where the line from the eye through the middle of the sheet meets y = 3.
+        let x = eye[0] - off * (3.0 - eye[1]) / (0.5 - eye[1]);
+        add_board(&mut m, [x, 3.0], [0.7, 0.2, 0.3]);
+        let source = ViewSource::Camera {
+            camera: CameraSpec {
+                eye,
+                target: [eye[0] - 0.7, 0.0, 0.17],
+                up: [0.0, 0.0, 1.0],
+                parallel: false,
+                fov: 35.0,
+            },
+        };
+        let d = draw(&m, &source, &DrawOptions { hidden: true }).unwrap();
+        let left: Vec<LineKind> = d
+            .lines
+            .iter()
+            .filter(|l| {
+                let up = (l.a3[2] - l.b3[2]).abs() > 0.29;
+                up && (l.a3[0] - x).abs() < 1e-6 && (l.a3[1] - 3.0).abs() < 1e-6
+            })
+            .map(|l| l.kind)
+            .collect();
+        assert_eq!(left, [LineKind::Hidden], "{off:e}: {:?}", d.lines);
+    }
+}
+
+#[test]
+fn issue_193_a_section_of_a_board_turned_and_turned_back_keeps_its_cut_outline() {
+    // The issue's third symptom: a section lost part of its cut outline.
+    let there = 30f64.to_radians();
+    let size = [0.016, 0.35, 0.12];
+    let mut m = board([0.4, 0.7], size);
+    turn(&mut m, DVec3::ZERO, DVec3::Z, there);
+    turn(&mut m, DVec3::ZERO, DVec3::Z, -there);
+    for (view, normal, w, h) in [
+        (StdView::Front, [0.0, 1.0, 0.0], size[0], size[2]),
+        (StdView::Back, [0.0, -1.0, 0.0], size[0], size[2]),
+        (StdView::Left, [1.0, 0.0, 0.0], size[1], size[2]),
+        (StdView::Right, [-1.0, 0.0, 0.0], size[1], size[2]),
+        (StdView::Top, [0.0, 0.0, -1.0], size[0], size[1]),
+        (StdView::Bottom, [0.0, 0.0, 1.0], size[0], size[1]),
+    ] {
+        let mut m = m.clone();
+        m.apply(&Op::AddSection {
+            origin: [0.408, 0.8, 0.06],
+            normal,
+            name: None,
+            active: true,
+            hidden: false,
+        })
+        .unwrap();
+        let d = seen(&m, &std(view));
+        let cut: f64 = d
+            .lines
+            .iter()
+            .filter(|l| l.kind == LineKind::Cut)
+            .map(|l| DVec2::from_array(l.a).distance(DVec2::from_array(l.b)))
+            .sum();
+        assert!(
+            (cut - 2.0 * (w + h)).abs() < 1e-7,
+            "{view:?}: {:?}",
+            d.lines
+        );
+    }
+}
+
+#[test]
+fn issue_193_the_allowance_is_the_depth_over_the_outline_tolerance() {
+    // The sheet of the test above, 1 m deep, and two upright wires. One stands at its front
+    // edge, beside its outline by nearly the tolerance: seen. The other stands behind the
+    // middle of the sheet by twice the allowance: hidden.
+    for lean in [9e-5, 5e-5, 1e-5] {
+        let across = 1.0 + 0.5 * lean;
+        // The outline tolerance is the drawing's size, here `x` = 1 at the sheet, by 1e-9.
+        let tol = 1e-9;
+        let allowance = tol / lean;
+        let front = 1.0 + 0.9 * tol;
+        let behind = 0.5 + 2.0 * allowance;
+        let at = across + lean * (behind - 1.0);
+        let wires = [[front, 0.0], [at, behind]];
+        let mut positions = vec![
+            [1.0, 0.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [1.0, 1.0, 0.5],
+            [1.0, 0.0, 0.5],
+        ];
+        for [x, y] in wires {
+            positions.extend([[x, y, 0.1], [x, y, 0.4]]);
+        }
+        let mut m = Model::with_ground_sketch();
+        let item = serde_json::json!({
+            "name": "Sheet",
+            "positions": positions,
+            "faces": [[[0, 1, 2, 3]]],
+            "lines": [[4, 5], [6, 7]],
+        });
+        let import = serde_json::json!({ "op": "import", "items": [item] });
+        m.apply(&serde_json::from_value(import).unwrap()).unwrap();
+        let source = leaned(StdView::Front, [lean, 0.0]);
+        let d = draw(&m, &source, &DrawOptions { hidden: true }).unwrap();
+        let kinds = wires.map(|[_, y]| -> Vec<LineKind> {
+            d.lines
+                .iter()
+                .filter(|l| (l.a3[2] - l.b3[2]).abs() > 0.29 && (l.a3[2] - l.b3[2]).abs() < 0.31)
+                .filter(|l| (l.a3[1] - y).abs() < 1e-6)
+                .map(|l| l.kind)
+                .collect()
+        });
+        let want = [vec![LineKind::Edge], vec![LineKind::Hidden]];
+        assert_eq!(kinds, want, "{lean:e}: {:?}", d.lines);
+    }
+}
+
+#[test]
+fn issue_193_ordinary_views_draw_as_many_lines_as_before() {
+    // Views leaned past `EDGE_ON`, from twice it to a three-quarter view: the lines in the six
+    // of them, hidden ones too, counted on main at `cc722c6`, before the change.
+    let want = [
+        ("collapse_restore", [72, 72, 72, 72]),
+        ("components", [224, 224, 224, 224]),
+        ("cutlist", [762, 764, 764, 764]),
+        ("cutlist-mixed", [163, 166, 166, 166]),
+        ("document_undo_redo", [156, 156, 156, 156]),
+        ("face_edits", [144, 144, 144, 144]),
+        ("follow_me", [235, 237, 237, 237]),
+        ("import_mixed", [54, 54, 54, 54]),
+        ("metric_new", [498, 494, 494, 494]),
+        ("nesting", [779, 775, 775, 775]),
+        ("offset", [254, 254, 254, 254]),
+        ("painted", [422, 420, 420, 420]),
+        ("push_boss", [156, 156, 156, 156]),
+        ("push_pocket_flush", [96, 96, 96, 96]),
+        ("push_pull_chain", [72, 72, 72, 72]),
+        ("push_through", [152, 152, 152, 152]),
+        ("push_tilted_boolean", [150, 150, 156, 156]),
+        ("section", [722, 719, 719, 719]),
+        ("shared_edge", [154, 154, 154, 154]),
+        ("sheet", [722, 719, 719, 719]),
+        ("sketch_crossings", [186, 186, 186, 186]),
+        ("sketch_move", [324, 324, 333, 333]),
+        ("spike_box", [72, 72, 72, 72]),
+        ("tilted_sketch", [72, 72, 76, 76]),
+        ("transforms", [781, 728, 744, 748]),
+        ("tube", [178, 178, 178, 178]),
+    ];
+    for (name, want) in want {
+        let m = golden(name);
+        let got = [0.31, 0.02, 2e-3, 2e-4].map(|by| {
+            SQUARE
+                .iter()
+                .map(|v| {
+                    let source = leaned(*v, [by, 0.63 * by]);
+                    let d = draw(&m, &source, &DrawOptions { hidden: true }).unwrap();
+                    d.lines.len()
+                })
+                .sum::<usize>()
+        });
+        assert_eq!(got, want, "{name}");
+    }
+}
+
+/// Every golden seen square on and leaned a little: the leaned view draws all the square
+/// view does and nothing beside it, and neither draws what a face plainly covers.
+#[test]
+fn issue_193_every_golden_leaned_a_little_draws_as_it_does_square_on() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../kernel/tests/golden");
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .map(|p| p.file_stem().unwrap().to_str().unwrap().to_owned())
+        .collect();
+    names.sort();
+    let mut views = 0;
+    for name in names {
+        let m = golden(&name);
+        // A cut hides what the solids' own triangles do not tell.
+        let whole = !m.sections().iter().any(|(_, s)| s.active);
+        for v in SQUARE {
+            let square = seen(&m, &std(v));
+            let at = dots(&square);
+            if whole {
+                assert_eq!(covered(&m, &square, &at), 0, "{name} {v:?}");
+            }
+            for by in [[1e-6, 4e-7], [-6e-8, 1e-7], [2e-9, -1e-8], [1e-12, 4e-13]] {
+                let d = seen(&m, &leaned(v, by));
+                let there = dots(&d);
+                views += 1;
+                assert_eq!(undrawn(&at, &d), 0, "{name} {v:?} {by:?}: lines lost");
+                // (With no face to size it by, a square view draws nothing.)
+                if !square.lines.is_empty() {
+                    assert_eq!(undrawn(&there, &square), 0, "{name} {v:?} {by:?}");
+                }
+                if whole {
+                    assert_eq!(covered(&m, &d, &there), 0, "{name} {v:?} {by:?}");
+                }
+            }
+        }
+    }
+    assert!(views >= 600, "{views}");
+}
+
+// ---- a section's cap that passes the eye (#214) -------------------------------------------
+
+/// Perspective: nothing nearer the eye than this is drawn (`NEAR` in `drawing.rs`).
+const NEAR: f64 = 1e-3;
+
+/// A solid 1 m tall on the ground: the closed outline `outer` with `holes` through it.
+fn prism(outer: &[[f64; 2]], holes: &[&[[f64; 2]]]) -> Model {
+    use sawhorse_kernel::model::DrawTarget;
+    let mut m = Model::with_ground_sketch();
+    for ring in std::iter::once(&outer).chain(holes) {
+        m.apply(&Op::Draw {
+            target: DrawTarget::Sketch { sketch: 1 },
+            points: ring.iter().map(|p| [p[0], p[1], 0.0]).collect(),
+            closed: true,
+            curve: None,
+        })
+        .unwrap();
+    }
+    // The first region is the outline's, its holes taken out of it.
+    m.apply(&Op::Extrude {
+        sketch: 1,
+        region: 1,
+        distance: 1.0,
+    })
+    .unwrap();
+    m
+}
+
+fn corners(x: [f64; 2], y: [f64; 2]) -> [[f64; 2]; 4] {
+    [[x[0], y[0]], [x[1], y[0]], [x[1], y[1]], [x[0], y[1]]]
+}
+
+/// Four walls 0.2 m thick round a floor 3.6 m by 2.6 m, as a room.
+fn room() -> Model {
+    prism(
+        &corners([0.0, 4.0], [0.0, 3.0]),
+        &[&corners([0.2, 3.8], [0.2, 2.8])],
+    )
+}
+
+/// `m` cut by an active section plane.
+fn cut_by(m: &Model, origin: [f64; 3], normal: [f64; 3]) -> Model {
+    let mut m = m.clone();
+    m.apply(&Op::AddSection {
+        origin,
+        normal,
+        name: None,
+        active: true,
+        hidden: false,
+    })
+    .unwrap();
+    m
+}
+
+/// `m` cut level at half its metre, what is above taken away: looking down at the cap.
+fn level(m: &Model) -> Model {
+    cut_by(m, [0.0, 0.0, 0.5], [0.0, 0.0, -1.0])
+}
+
+fn persp(eye: [f64; 3], target: [f64; 3]) -> ViewSource {
+    ViewSource::Camera {
+        camera: CameraSpec {
+            eye,
+            target,
+            up: [0.0, 0.0, 1.0],
+            parallel: false,
+            fov: 35.0,
+        },
+    }
+}
+
+/// Even-odd, as the canvas, the SVG and the PDF fill: `p` in `rings`.
+fn filled_at(rings: &[Vec<[f64; 2]>], p: DVec2) -> bool {
+    let mut odd = false;
+    for r in rings {
+        for (i, a) in r.iter().enumerate() {
+            let b = r[(i + 1) % r.len()];
+            if (a[1] > p.y) != (b[1] > p.y)
+                && p.x < a[0] + (p.y - a[1]) / (b[1] - a[1]) * (b[0] - a[0])
+            {
+                odd = !odd;
+            }
+        }
+    }
+    odd
+}
+
+/// The area of a fill: its outer ring less its holes (they run the other way round).
+fn fill_area(rings: &[Vec<[f64; 2]>]) -> f64 {
+    let ring = |r: &Vec<[f64; 2]>| {
+        let o = DVec2::from_array(r[0]);
+        let from = |k: usize| DVec2::from_array(r[k]) - o;
+        (1..r.len() - 1)
+            .map(|k| from(k).perp_dot(from(k + 1)) / 2.0)
+            .sum::<f64>()
+    };
+    rings.iter().map(ring).sum::<f64>().abs()
+}
+
+/// The caps of every active section of `m` as triangles in the model.
+fn cap_triangles(m: &Model) -> Vec<[DVec3; 3]> {
+    let mut out = Vec::new();
+    for (id, s) in m.sections() {
+        if s.active {
+            let (p, ts) = m.section_cut(id).unwrap().triangles();
+            out.extend(ts.iter().map(|t| t.map(|i| p[i as usize])));
+        }
+    }
+    out
+}
+
+/// The area on the drawing of the parts of `tris` further than `NEAR` in front of the eye,
+/// worked out triangle by triangle and not by the drawing's own code.
+fn seen_area(d: &Drawing, tris: &[[DVec3; 3]]) -> f64 {
+    let f = &d.frame;
+    let [e, r, u, n] = [f.eye, f.right, f.up, f.forward].map(DVec3::from_array);
+    let on_paper = |p: DVec3| {
+        let q = p - e;
+        DVec2::new(q.dot(r), q.dot(u)) * (f.scale / q.dot(n))
+    };
+    let area = |a: DVec3, b: DVec3, c: DVec3| {
+        let [a, b, c] = [a, b, c].map(on_paper);
+        ((b - a).perp_dot(c - a) / 2.0).abs()
+    };
+    let ahead = |p: DVec3| (p - e).dot(n) - NEAR;
+    // Where the edge from `a` to `b` meets the near plane.
+    let meet = |a: DVec3, b: DVec3| a.lerp(b, ahead(a) / (ahead(a) - ahead(b)));
+    tris.iter()
+        .map(|t| {
+            let (front, back): (Vec<DVec3>, Vec<DVec3>) = t.iter().partition(|p| ahead(**p) > 0.0);
+            match (&front[..], &back[..]) {
+                ([a, b, c], []) => area(*a, *b, *c),
+                ([a], [b, c]) => area(*a, meet(*a, *b), meet(*a, *c)),
+                ([a, b], [c]) => area(*a, *b, meet(*b, *c)) + area(*a, meet(*b, *c), meet(*a, *c)),
+                _ => 0.0,
+            }
+        })
+        .sum()
+}
+
+/// The drawing's rings: some, with three points or more each, all finite and in its bounds.
+fn rings_are_sound(d: &Drawing) {
+    for f in &d.fills {
+        assert!(!f.rings.is_empty());
+        let [x0, y0, x1, y1] = d.bounds.expect("a fill has bounds");
+        for r in &f.rings {
+            assert!(r.len() >= 3, "{r:?}");
+            assert!(r.iter().flatten().all(|x| x.is_finite()), "{r:?}");
+            for [x, y] in r {
+                assert!(
+                    (x0..=x1).contains(x) && (y0..=y1).contains(y),
+                    "{x} {y} not in {:?}",
+                    d.bounds
+                );
+            }
+        }
+    }
+}
+
+/// The rings of the drawing's only fill.
+fn only_fill(d: &Drawing) -> &[Vec<[f64; 2]>] {
+    assert_eq!(d.fills.len(), 1);
+    &d.fills[0].rings
+}
+
+fn close(got: f64, want: f64) {
+    assert!((got - want).abs() <= 1e-9 * want.abs(), "{got} not {want}");
+}
+
+#[test]
+fn issue_214_a_cap_partly_behind_the_eye_is_cut_off_at_the_near_plane() {
+    // Half a metre above the cap of a 2 m square, over its middle, looking level along +Y.
+    let mut m = level(&prism(&corners([-1.0, 1.0], [-1.0, 1.0]), &[]));
+    let source = persp([0.0, 0.0, 1.0], [0.0, 1.0, 1.0]);
+    let d = seen(&m, &source);
+    rings_are_sound(&d);
+    let [ring] = only_fill(&d) else {
+        panic!("{:?}", d.fills)
+    };
+    // Its far edge 1 m away, its near one a millimetre away: 1000 times as large.
+    let mut got: Vec<[i64; 2]> = ring
+        .iter()
+        .map(|p| p.map(|x| (x * 1e6).round() as i64))
+        .collect();
+    got.sort_unstable();
+    let far = [[-1_000_000, -500_000], [1_000_000, -500_000]];
+    let near = far.map(|p| p.map(|x| x * 1000));
+    assert_eq!(got, [near[0], far[0], far[1], near[1]]);
+    close(fill_area(only_fill(&d)), seen_area(&d, &cap_triangles(&m)));
+    // The cap's outline is cut off there too: the fill makes the drawing no larger.
+    m.apply(&Op::SetStyle {
+        style: Some(sawhorse_kernel::looks::Style {
+            section_fill: false,
+            ..Default::default()
+        }),
+    })
+    .unwrap();
+    let lines = seen(&m, &source);
+    assert!(lines.fills.is_empty() && lines.bounds.is_some());
+    assert_eq!(lines.bounds, d.bounds);
+}
+
+#[test]
+fn issue_214_a_cap_wholly_behind_the_eye_is_left_out() {
+    let square = level(&prism(&corners([-1.0, 1.0], [-1.0, 1.0]), &[]));
+    let ahead = persp([0.0, 2.0, 1.0], [0.0, 3.0, 1.0]);
+    let d = seen(&square, &ahead);
+    assert!(d.fills.is_empty() && d.lines.is_empty() && d.bounds.is_none());
+    // Of two caps the one in front stays.
+    let mut two = prism(&corners([-1.0, 1.0], [-1.0, 1.0]), &[]);
+    add_board(&mut two, [-0.5, 4.0], [1.0, 1.0, 1.0]);
+    let d = seen(&level(&two), &ahead);
+    rings_are_sound(&d);
+    assert_eq!(d.fills.len(), 1);
+    assert_eq!(d.fills[0].rings[0].len(), 4);
+}
+
+#[test]
+fn issue_214_a_hole_cut_through_stays_open() {
+    // In the room, above the cut, looking level at the far wall.
+    let m = level(&room());
+    let d = seen(&m, &persp([1.0, 1.0, 1.0], [2.0, 1.0, 1.0]));
+    rings_are_sound(&d);
+    assert_eq!(d.fills.len(), 1);
+    let rings = &d.fills[0].rings;
+    assert_eq!(rings.len(), 2);
+    close(fill_area(rings), seen_area(&d, &cap_triangles(&m)));
+    let at = |x: f64, y: f64| {
+        let p = d.frame.project(DVec3::new(x, y, 0.5)).unwrap();
+        filled_at(rings, p.truncate())
+    };
+    // The far wall and both side walls, up to the eye; not the floor, nor outside.
+    for [x, y] in [[3.9, 1.0], [3.9, 2.9], [2.0, 0.1], [2.0, 2.9], [1.01, 0.1]] {
+        assert!(at(x, y), "{x} {y}");
+    }
+    for [x, y] in [[3.7, 1.0], [2.0, 0.3], [2.0, 2.7], [1.01, 1.0], [4.1, 1.0]] {
+        assert!(!at(x, y), "{x} {y}");
+    }
+    // From past the hole it is gone, and what is left of the wall is whole.
+    let d = seen(&m, &persp([3.9, 1.0, 1.0], [4.9, 1.0, 1.0]));
+    rings_are_sound(&d);
+    assert_eq!(d.fills.len(), 1);
+    assert_eq!(d.fills[0].rings.len(), 1);
+    close(fill_area(only_fill(&d)), seen_area(&d, &cap_triangles(&m)));
+}
+
+#[test]
+fn issue_214_a_cap_cut_in_two_is_filled_in_both_and_not_between() {
+    // A U, its base behind the eye and its legs in front: 0.5 m wide, 1 m apart.
+    let u = [
+        [-1.0, -1.0],
+        [1.0, -1.0],
+        [1.0, 2.0],
+        [0.5, 2.0],
+        [0.5, -0.5],
+        [-0.5, -0.5],
+        [-0.5, 2.0],
+        [-1.0, 2.0],
+    ];
+    let m = level(&prism(&u, &[]));
+    let d = seen(&m, &persp([0.0, 0.0, 1.0], [0.0, 1.0, 1.0]));
+    rings_are_sound(&d);
+    assert_eq!(d.fills.len(), 1);
+    let rings = &d.fills[0].rings;
+    close(fill_area(rings), seen_area(&d, &cap_triangles(&m)));
+    for y in [0.0011, 0.01, 0.1, 1.0, 1.99] {
+        for (x, want) in [
+            (-1.1, false),
+            (-0.75, true),
+            (-0.4, false),
+            (0.0, false),
+            (0.4, false),
+            (0.75, true),
+            (1.1, false),
+        ] {
+            let p = d.frame.project(DVec3::new(x, y, 0.5)).unwrap();
+            assert_eq!(filled_at(rings, p.truncate()), want, "{x} {y}");
+        }
+    }
+}
+
+#[test]
+fn issue_214_a_cap_wholly_in_front_draws_as_before() {
+    // The drawings' hashes on main at `d40d6c7`, before the change.
+    let section = golden("section");
+    let shelves = |eye: [f64; 3]| {
+        let source = persp(eye, [0.3, 0.1, 0.9]);
+        draw_scene(
+            &section,
+            Some("Section A"),
+            &source,
+            &DrawOptions::default(),
+        )
+        .unwrap()
+    };
+    let room = level(&room());
+    let got = [
+        shelves([-2.0, -1.5, 1.4]),
+        shelves([-0.6, 0.1, 0.9]),
+        seen(&room, &persp([-3.0, -2.0, 2.5], [2.0, 1.5, 0.5])),
+        seen(&room, &persp([2.0, -0.1, 0.8], [2.0, 3.0, 0.4])),
+    ];
+    let fills = got.each_ref().map(|d| d.fills.len());
+    let hashes = got.each_ref().map(|d| d.hash.as_str());
+    assert_eq!(
+        (fills, hashes),
+        (
+            [7, 7, 1, 1],
+            [
+                "d5f6f61b7f5a1d88",
+                "31a23f676830daa9",
+                "205658b17fac5df9",
+                "e7a638792ad11262"
+            ]
+        )
+    );
+}
+
+#[test]
+fn issue_214_a_parallel_view_draws_the_cap_behind_its_eye_too() {
+    // A parallel view has no near plane. The eye is in the room, with half the cap behind it.
+    let m = level(&room());
+    let eye = DVec3::new(2.0, 1.5, 0.8);
+    for toward in [[1.0, 0.4, -0.7], [0.0, 1.0, -0.2], [-1.0, -1.0, -1.0]] {
+        let source = ViewSource::Camera {
+            camera: CameraSpec {
+                eye: eye.to_array(),
+                target: (eye + DVec3::from_array(toward)).to_array(),
+                up: [0.0, 0.0, 1.0],
+                parallel: true,
+                fov: 35.0,
+            },
+        };
+        let d = seen(&m, &source);
+        rings_are_sound(&d);
+        let forward = DVec3::from_array(d.frame.forward);
+        let c = m.section_cut(m.sections()[0].0).unwrap();
+        let cap = &c.caps[0];
+        let depths = cap
+            .outer
+            .iter()
+            .map(|p| (c.to_world(*p) - eye).dot(forward));
+        let (behind, ahead): (Vec<f64>, Vec<f64>) = depths.partition(|z| *z < 0.0);
+        assert!(!behind.is_empty() && !ahead.is_empty());
+        // Whole, point for point.
+        let want: Vec<Vec<[f64; 2]>> = std::iter::once(&cap.outer)
+            .chain(&cap.holes)
+            .map(|r| {
+                r.iter()
+                    .map(|p| d.frame.project(c.to_world(*p)).unwrap())
+                    .map(|p| p.truncate().to_array())
+                    .collect()
+            })
+            .collect();
+        assert_eq!(only_fill(&d), want);
+    }
+}
+
+/// Seeded random eyes in and around cut solids, in perspective: nothing panics, and the fills
+/// are what the caps' own triangles show, in area and at points in and round them.
+#[test]
+fn issue_214_random_eyes_beside_a_cut() {
+    let comb: Vec<[f64; 2]> = (0..4)
+        .flat_map(|k| {
+            let x = f64::from(k);
+            [[x, 3.0], [x + 0.6, 3.0], [x + 0.6, 0.4], [x + 1.0, 0.4]]
+        })
+        .take(14)
+        .chain([[3.6, 0.0], [0.0, 0.0]])
+        .collect();
+    let windows = prism(
+        &corners([0.0, 4.0], [0.0, 3.0]),
+        &[
+            &corners([0.3, 1.2], [0.4, 2.0]),
+            &[[1.5, 0.5], [2.5, 0.3], [2.1, 1.2], [2.6, 2.4], [1.6, 2.0]],
+            &corners([2.9, 3.7], [1.0, 2.9]),
+        ],
+    );
+    let shelves = golden("cutlist");
+    assert!(shelves.sections().is_empty());
+    // Each with the box its cuts and eyes are in.
+    let models = [
+        (room(), [4.0, 3.0, 1.0]),
+        (prism(&comb, &[]), [3.6, 3.0, 1.0]),
+        (windows, [4.0, 3.0, 1.0]),
+        (shelves, [0.9, 0.28, 1.8]),
+    ];
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut unit = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    // Caps wholly in front, cut, wholly behind; those cut in two or more; holes cut; points.
+    let (mut front, mut cut, mut behind, mut split, mut holes) = (0, 0, 0, 0, 0);
+    let mut points = [0usize; 2];
+    for round in 0..4000 {
+        let (m, size) = &models[round % models.len()];
+        let size = DVec3::from_array(*size);
+        let mut within = |by: f64| {
+            let p = DVec3::new(unit(), unit(), unit());
+            size * (p * (1.0 + 2.0 * by) - by)
+        };
+        let origin = within(-0.1);
+        let axes = [DVec3::X, DVec3::Y, DVec3::Z];
+        let mut normal = match round / 4 % 4 {
+            3 => (within(0.0) / size - 0.5).normalize(),
+            k => axes[k],
+        };
+        let at = within(0.1);
+        // The eye on the side cut away, where the cap shows.
+        if (origin - at).dot(normal) < 0.0 {
+            normal = -normal;
+        }
+        let m = cut_by(m, origin.to_array(), normal.to_array());
+        let target = within(0.5);
+        let source = persp(at.to_array(), target.to_array());
+        let d = seen(&m, &source);
+        rings_are_sound(&d);
+
+        let (id, _) = m.sections()[0];
+        let c = m.section_cut(id).unwrap();
+        let f = DVec3::from_array(d.frame.forward);
+        let ahead = |p: DVec3| (p - (at + f * NEAR)).dot(f);
+        let mut fills = d.fills.iter();
+        for cap in &c.caps {
+            let depth =
+                |r: &Vec<[f64; 2]>| r.iter().map(|p| ahead(c.to_world(*p))).collect::<Vec<_>>();
+            let outer = depth(&cap.outer);
+            if outer.iter().all(|z| *z <= 0.0) {
+                behind += 1;
+                continue;
+            }
+            let fill = fills.next().expect("a cap in front of the eye is filled");
+            if outer.iter().all(|z| *z >= 0.0) {
+                front += 1;
+                // Point for point.
+                let want: Vec<Vec<[f64; 2]>> = std::iter::once(&cap.outer)
+                    .chain(&cap.holes)
+                    .map(|r| {
+                        let on_paper = |p| d.frame.project(c.to_world(p)).unwrap();
+                        r.iter()
+                            .map(|p| on_paper(*p).truncate().to_array())
+                            .collect()
+                    })
+                    .collect();
+                assert_eq!(fill.rings, want);
+                continue;
+            }
+            cut += 1;
+            let leaves = (0..outer.len())
+                .filter(|&i| outer[i] >= 0.0 && outer[(i + 1) % outer.len()] < 0.0)
+                .count();
+            split += usize::from(leaves > 1);
+            holes += cap
+                .holes
+                .iter()
+                .map(depth)
+                .filter(|z| z.iter().any(|z| *z > 0.0) && z.iter().any(|z| *z < 0.0))
+                .count();
+        }
+        assert!(fills.next().is_none(), "round {round}: a fill with no cap");
+
+        let tris = cap_triangles(&m);
+        let got: f64 = d.fills.iter().map(|f| fill_area(&f.rings)).sum();
+        let want = seen_area(&d, &tris);
+        let reach = d
+            .bounds
+            .map_or(0.0, |b| b.iter().fold(0.0f64, |m, x| m.max(x.abs())));
+        assert!(
+            (got - want).abs() <= 1e-9 * want + 1e-12 * reach * reach,
+            "round {round}: {got} not {want} (reach {reach})"
+        );
+        // Points of the drawing: where a line of sight through one meets a cap's triangle.
+        let [r, u] = [d.frame.right, d.frame.up].map(DVec3::from_array);
+        for k in 0..12 {
+            let p = if k < 8 {
+                // Over a point of the section's plane, in and round the solid.
+                let q = within(0.1);
+                let q = q - normal * (q - origin).dot(normal);
+                match d.frame.project(q) {
+                    Some(q) => q.truncate(),
+                    None => continue,
+                }
+            } else {
+                ((within(0.0) / size).truncate() - 0.5) * 6.0 * d.frame.scale
+            };
+            let dir = f + (r * p.x + u * p.y) / d.frame.scale;
+            let z = (origin - at).dot(normal) / dir.dot(normal);
+            let hit = at + dir * z;
+            // How far inside the triangle, as a share of it (below 0: outside).
+            let inside = |t: &[DVec3; 3]| {
+                let whole = (t[1] - t[0]).cross(t[2] - t[0]).dot(normal);
+                (0..3)
+                    .map(|i| {
+                        let (a, b) = (t[i], t[(i + 1) % 3]);
+                        (b - a).cross(hit - a).dot(normal) / whole
+                    })
+                    .fold(f64::INFINITY, f64::min)
+            };
+            let deep = tris.iter().map(inside).fold(f64::NEG_INFINITY, f64::max);
+            if deep.abs() < 1e-6 || (z - NEAR).abs() < 1e-6 {
+                continue; // on the edge
+            }
+            let want = z > NEAR && deep > 0.0;
+            let got = d.fills.iter().any(|f| filled_at(&f.rings, p));
+            assert_eq!(got, want, "round {round}: at {p}, {z} from the eye, {deep}");
+            points[usize::from(want)] += 1;
+        }
+    }
+    // Every case came up often.
+    let met = [front, cut, behind, split, holes, points[0], points[1]];
+    let least = [2000, 2000, 2000, 200, 400, 20_000, 5000];
+    assert!(met.iter().zip(least).all(|(n, k)| *n >= k), "{met:?}");
 }

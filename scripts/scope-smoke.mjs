@@ -112,6 +112,45 @@ try {
   assert.equal(await frame.locator("html").getAttribute("data-scope-workspace"), "true");
   await frame.locator('main.vp[data-view="persp"][data-projection="perspective"]').waitFor();
   assert.equal(await frame.getByRole("button", { name: "Persp", exact: true }).getAttribute("aria-pressed"), "true");
+  // Exercise the real project-menu bridge against the routed parent fixture: no live
+  // account, network request or customer file. First save is available before a project.
+  const projectChannel = "scope.model.project-menu.v1";
+  await embedded.evaluate(({channel, origin}) => {
+    window.addEventListener("message", e => {
+      const editor = document.getElementById("editor");
+      if (e.origin !== origin || e.source !== editor.contentWindow || e.data?.type !== channel) return;
+      if (e.data.action === "ready") document.body.dataset.projectMenuReady = "true";
+      else document.body.dataset.projectAction = e.data.action;
+    });
+    document.getElementById("editor").contentWindow.postMessage({
+      type: channel, action: "state", enabled: false, openEnabled: true,
+      saveEnabled: true, projectSaveCommands: true
+    }, origin);
+  }, {channel: projectChannel, origin: editorOrigin});
+  await embedded.locator('body[data-project-menu-ready="true"]').waitFor();
+  const fileButton = frame.getByRole("button", { name: "File", exact: true });
+  const fileMenu = frame.getByRole("menu", { name: "File", exact: true });
+  const projectItem = label => fileMenu.getByText(label, {exact:true}).locator("..");
+  await fileButton.click();
+  assert.equal(await projectItem("Save").isEnabled(), true);
+  assert.equal(await projectItem("Save As…").isEnabled(), true);
+  assert.equal(await projectItem("Open from project…").isEnabled(), true);
+  assert.equal(await projectItem("Project recovery…").isDisabled(), true);
+  assert.equal(await projectItem("Download .shz").isEnabled(), true);
+  await projectItem("Save").click();
+  await embedded.locator('body[data-project-action="save"]').waitFor();
+  await fileButton.click();
+  await projectItem("Save As…").click();
+  await embedded.locator('body[data-project-action="saveAs"]').waitFor();
+  // Focus the actual editor document through its menu. Closing that menu must not
+  // turn its Escape into a second command or consume the next save shortcut.
+  await fileButton.click();
+  await embedded.keyboard.press("Escape");
+  await fileMenu.waitFor({state:"detached"});
+  await embedded.keyboard.press("Control+s");
+  await embedded.locator('body[data-project-action="save"]').waitFor();
+  await embedded.keyboard.press("Control+Shift+s");
+  await embedded.locator('body[data-project-action="saveAs"]').waitFor();
   // The compass is a projection of the real camera and its face buttons use real views.
   const compass = frame.getByRole("group", {name:"Camera orientation"});
   await compass.waitFor();

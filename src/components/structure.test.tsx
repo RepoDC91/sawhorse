@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { checkMenuEscape } from "../test/menuEscape";
 
 afterEach(cleanup);
 import type { DocState, GraphNode, SceneDef } from "../kernel/types";
@@ -82,6 +83,13 @@ describe("Outliner", () => {
     ]);
   });
 
+  it("Escape closes only the Outliner menu and the next Escape reaches the app (#213)", () => {
+    const onSelect = vi.fn();
+    render(<Outliner state={state()} selection={[{ kind: "node", node: 4 }]} onSelect={onSelect} onAction={vi.fn()} onRename={vi.fn()} />);
+    checkMenuEscape(screen.getAllByText("Shelf")[0].closest("li")!, "Outliner actions");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it("selects, toggles the eye and the lock, renames, and offers the context menu", () => {
     const onSelect = vi.fn();
     const onAction = vi.fn();
@@ -122,6 +130,14 @@ describe("Outliner", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /Make Component/ }));
     expect(onAction).toHaveBeenLastCalledWith("component", [expect.objectContaining({ key: "o:16" })]);
   });
+
+  it("greys Make Unique with two component rows selected, though both have another copy (#198)", () => {
+    render(<Outliner state={state()} selection={[4, 5].map((node) => ({ kind: "node" as const, node }))} onSelect={vi.fn()} onAction={vi.fn()} onRename={vi.fn()} />);
+    fireEvent.contextMenu(screen.getAllByText("Shelf")[0].closest("li")!);
+    // The menu is of both rows: a menu of one has Edit Group / Component.
+    expect(screen.queryByRole("menuitem", { name: "Edit Group / Component" })).toBeNull();
+    expect((screen.getByRole("menuitem", { name: "Make Unique" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });
 
 describe("Outliner drag (#117)", () => {
@@ -139,7 +155,6 @@ describe("Outliner drag (#117)", () => {
     children: false,
     open: false,
     definition: null,
-    instances: 0,
     ...extra,
   });
 
@@ -421,6 +436,13 @@ describe("Tags pane", () => {
 
 describe("Scene tabs", () => {
   const scene = (name: string): SceneDef => ({ name, eye: [1, -1, 1], target: [0, 0, 0], up: [0, 0, 1], fov: 35, parallel: true, hidden_tags: [], context: null });
+  it("Escape closes only the scene menu and the next Escape reaches the app (#213)", () => {
+    const onGo = vi.fn();
+    render(<SceneTabs scenes={[scene("Iso")]} active="Iso" onGo={onGo} onAdd={vi.fn()} onUpdate={vi.fn()} onRename={vi.fn()} onDelete={vi.fn()} />);
+    checkMenuEscape(screen.getByRole("tab", { name: "Iso" }), "Scene Iso");
+    expect(onGo).not.toHaveBeenCalled();
+  });
+
   it("goes to, adds, updates, renames and deletes scenes", () => {
     const calls: unknown[][] = [];
     const rec =

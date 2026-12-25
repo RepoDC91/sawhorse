@@ -1,9 +1,9 @@
 name: Scope Model build
 
-# Only the Scope candidate branch. No deployment, domain change or customer data.
+# Scope release/candidate branch checks. No deployment, domain change or customer data.
 on:
   push:
-    branches: [scope-model-v1]
+    branches: [scope-model-v1, scope-model-v1.1]
   workflow_dispatch:
 
 permissions:
@@ -45,6 +45,14 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Scope browser smoke
         run: node scripts/scope-smoke.mjs
+      - name: WASM kernel matches native golden hashes
+        if: github.ref == 'refs/heads/scope-model-v1.1'
+        run: npm run golden:wasm
+      - name: Upstream drawing, guide and menu regressions
+        if: github.ref == 'refs/heads/scope-model-v1.1'
+        env:
+          REQUIRE_KERNEL: "1"
+        run: npx playwright test e2e/menus.spec.ts e2e/sheets.spec.ts e2e/tape.spec.ts e2e/view-menu.spec.ts --project=chromium
       - uses: actions/upload-artifact@v5
         if: always()
         with:
@@ -83,3 +91,23 @@ jobs:
           test -n "$wasm"
           curl --silent --fail --head "http://127.0.0.1:8080${wasm#/app/dist}" | grep -iF 'Content-Type: application/wasm'
           test "$(docker exec scope-model-ci id -u)" != 0
+
+  rust-regressions:
+    if: github.ref == 'refs/heads/scope-model-v1.1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: crates
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates
+      - name: Native kernel and workspace tests
+        run: cargo test --workspace --locked
+      - name: WebAssembly target check
+        run: cargo check --workspace --locked --target wasm32-unknown-unknown
