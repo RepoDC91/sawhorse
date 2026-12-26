@@ -1117,9 +1117,76 @@ fn table(out: &mut Vec<Prim>, rect: [f64; 4], title: Option<&str>, t: &crate::ta
     }
 }
 
+/// A professional drawing title block, in physical paper units. The same primitives
+/// are used in the canvas, PDF, SVG, DXF and PNG; no separate HTML overlay.
+/// Keep it inside the printable margins even on small custom sheets.
+fn architectural_title_block(out: &mut Vec<Prim>, sheet: &Sheet, opts: &RenderOptions) {
+    let s = &sheet.setup;
+    let t = &s.title;
+    let (w, h) = s.size();
+    let [mt, mr, mb, ml] = s.margins;
+    let u = MM * ((w - ml - mr) / (180.0 * MM))
+        .min((h - mt - mb) / (38.0 * MM))
+        .min(1.0);
+    let (x, y) = (w - mr - 180.0 * u, h - mb - 38.0 * u);
+    let point = |a: f64, b: f64| DVec2::new(x + a * u, y + b * u);
+    out.push(Prim::Rect {
+        rect: [x, y, 180.0 * u, 38.0 * u],
+        width: 0.35 * u,
+        stroke: Some(INK),
+        fill: Some([255, 255, 255]),
+    });
+    let number = if t.sheet.is_empty() {
+        if opts.count > 0 { format!("{} of {}", opts.number, opts.count) } else { String::new() }
+    } else { t.sheet.clone() };
+    let scale = if t.scale.is_empty() { scale_note(sheet) } else { t.scale.clone() };
+    let field = |out: &mut Vec<Prim>, l: f64, top: f64, right: f64, label: &str, value: &str, large: bool| {
+        for (content, dy, size, bold, color) in [
+            (label, 2.4, 1.5, false, GREY),
+            (value, if large { 8.7 } else { 6.6 }, if large { 4.2 } else { 2.8 }, large, INK),
+        ] {
+            out.push(Prim::Text {
+                at: point(l + 2.0, top + dy).to_array(),
+                text: content.to_string(),
+                size: size * u,
+                anchor: Anchor::Start,
+                angle: 0.0,
+                bold,
+                max: Some((right - l - 4.0) * u),
+                color,
+            });
+        }
+    };
+    for ry in [8.0, 20.0, 29.0] {
+        out.push(line(point(0.0, ry), point(180.0, ry), 0.18 * u, INK));
+    }
+    for (cx, top, bottom) in [
+        (120.0, 0.0, 8.0),
+        (95.0, 20.0, 29.0), (150.0, 20.0, 29.0),
+        (32.0, 29.0, 38.0), (72.0, 29.0, 38.0), (102.0, 29.0, 38.0), (132.0, 29.0, 38.0),
+    ] {
+        out.push(line(point(cx, top), point(cx, bottom), 0.18 * u, LIGHT));
+    }
+    field(out, 0.0, 0.0, 120.0, "STUDIO", &t.studio, false);
+    field(out, 120.0, 0.0, 180.0, "PROJECT NO.", &t.project_number, false);
+    field(out, 0.0, 8.0, 180.0, "DRAWING TITLE", if t.title.is_empty() { &s.name } else { &t.title }, true);
+    field(out, 0.0, 20.0, 95.0, "PROJECT", &t.project, false);
+    field(out, 95.0, 20.0, 150.0, "DRAWING NO.", &number, false);
+    field(out, 150.0, 20.0, 180.0, "REVISION", &t.revision, false);
+    field(out, 0.0, 29.0, 32.0, "SCALE", &scale, false);
+    field(out, 32.0, 29.0, 72.0, "DATE", &t.date, false);
+    field(out, 72.0, 29.0, 102.0, "DRAWN BY", &t.drawn_by, false);
+    field(out, 102.0, 29.0, 132.0, "CHECKED BY", &t.checked_by, false);
+    field(out, 132.0, 29.0, 180.0, "STATUS", &t.status, false);
+}
+
 /// The title block in the bottom-right corner, inside the margins.
 fn title_block(out: &mut Vec<Prim>, sheet: &Sheet, opts: &RenderOptions) {
     let s = &sheet.setup;
+    if s.title.architectural {
+        architectural_title_block(out, sheet, opts);
+        return;
+    }
     let (w, h) = s.size();
     let [_, mr, mb, _] = s.margins;
     let metric = s.units == PaperUnits::Millimetres;
@@ -1252,6 +1319,48 @@ mod tests {
         ];
         let c = clip_ring(&sq, r);
         assert!((sawhorse_tessellate::signed_area(&c) - 0.25).abs() < 1e-12);
+    }
+
+    #[test]
+    fn architectural_block_prints_details_inside_the_margins() {
+        let mut setup = sawhorse_kernel::sheets::SheetSetup::named("General arrangement");
+        setup.paper = sawhorse_kernel::sheets::PaperSize::A3;
+        setup.margins = [0.01; 4];
+        setup.title.architectural = true;
+        setup.title.studio = "Studio Example".into();
+        setup.title.project_number = "24-001".into();
+        setup.title.sheet = "A-101".into();
+        setup.title.revision = "P01".into();
+        setup.title.checked_by = "AB".into();
+        setup.title.status = "For review".into();
+        setup.title.scale = "1:50".into();
+        let mut sheet = Sheet { setup, items: Vec::new(), next_item: 1 };
+        let opts = RenderOptions::default();
+        let mut out = Vec::new();
+        title_block(&mut out, &sheet, &opts);
+        let words: Vec<&str> = out.iter().filter_map(|p| if let Prim::Text { text, .. } = p { Some(text.as_str()) } else { None }).collect();
+        for want in ["Studio Example", "24-001", "A-101", "P01", "AB", "For review", "1:50", "General arrangement"] {
+            assert!(words.contains(&want), "missing {want}");
+        }
+        for paper in [sawhorse_kernel::sheets::PaperSize::A3, sawhorse_kernel::sheets::PaperSize::Custom { width: 0.09, height: 0.12 }] {
+            sheet.setup.paper = paper;
+            for landscape in [false, true] {
+                sheet.setup.landscape = landscape;
+                let (w,h) = sheet.setup.size();
+                let mut out = Vec::new();
+                title_block(&mut out, &sheet, &opts);
+                let Prim::Rect { rect, .. } = out[0] else { panic!("no title block frame") };
+                let eps = 1e-9;
+                assert!(rect[0] >= 0.01 - eps && rect[1] >= 0.01 - eps);
+                assert!(rect[0] + rect[2] <= w - 0.01 + eps && rect[1] + rect[3] <= h - 0.01 + eps);
+                for p in &out {
+                    if let Prim::Text { at, max: Some(max), .. } = p {
+                        assert!(at[0] >= rect[0] && at[0] + max <= rect[0] + rect[2] + eps);
+                        assert!(at[1] >= rect[1] && at[1] <= rect[1] + rect[3] + eps);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

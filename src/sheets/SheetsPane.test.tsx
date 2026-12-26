@@ -70,6 +70,47 @@ describe("Sheets pane", () => {
     expect(p.onSetItem).toHaveBeenLastCalledWith(1, expect.objectContaining({ scale: { kind: "ratio", paper: 1, model: 100 }, caption: "FRONT ELEVATION 1:100" }));
   });
 
+  it("edits architectural metadata and accurate viewport frames without changing fixed scale", () => {
+    vi.stubEnv("VITE_SCOPE_MODEL", "1");
+    const row = sheet();
+    row.sheet = { ...row.sheet, ...newSetup("Plan", true) };
+    const pending = () => new Promise<never>(() => {});
+    const p = props({ sheets: [row], metric: true, selection: [1], onSetup: vi.fn(pending), onSetItem: vi.fn(pending) });
+    const { rerender } = render(<SheetsPane {...p} />);
+    const edit = (name: string, value: string) => {
+      const f = screen.getByRole("textbox", { name, exact: true });
+      fireEvent.change(f, { target: { value } });
+      fireEvent.keyDown(f, { key: "Enter" });
+    };
+    expect((screen.getByRole("combobox", { name: "Title block layout" }) as HTMLSelectElement).value).toBe("architectural");
+    edit("Studio", "Example studio");
+    edit("Project number", "24-001");
+    edit("Drawing number", "A-101");
+    edit("Checked by", "AB");
+    edit("Drawing status", "For review");
+    const setups = (p.onSetup as ReturnType<typeof vi.fn>).mock.calls;
+    expect(setups.at(-1)![1].title).toEqual({ show: true, architectural: true, studio: "Example studio", project_number: "24-001", sheet: "A-101", checked_by: "AB", status: "For review" });
+    edit("Frame X", "45");
+    edit("Frame Y", "50");
+    edit("Frame width", "180");
+    edit("Frame height", "120");
+    const items = (p.onSetItem as ReturnType<typeof vi.fn>).mock.calls;
+    const last = items.at(-1)![1];
+    last.rect.forEach((v: number, i: number) => expect(v).toBeCloseTo([0.045, 0.05, 0.18, 0.12][i], 10));
+    expect(last.scale).toEqual({ kind: "ratio", paper: 1, model: 12 });
+    const count = items.length;
+    edit("Frame width", "0");
+    expect(items).toHaveLength(count);
+    fireEvent.change(screen.getByRole("combobox", { name: "Title block layout" }), { target: { value: "classic" } });
+    const classic = setups.at(-1)![1];
+    expect(classic.title.architectural).toBe(false);
+    expect(classic.title.studio).toBe("Example studio");
+    rerender(<SheetsPane {...p} sheets={[{ ...row, sheet: { ...row.sheet, ...classic } }]} />);
+    expect(screen.queryByRole("textbox", { name: "Studio", exact: true })).toBeNull();
+    fireEvent.change(screen.getByRole("combobox", { name: "Title block layout" }), { target: { value: "architectural" } });
+    expect(setups.at(-1)![1].title.studio).toBe("Example studio");
+  });
+
   it("changes the paper as one edit per change", () => {
     const p = props();
     render(<SheetsPane {...p} />);

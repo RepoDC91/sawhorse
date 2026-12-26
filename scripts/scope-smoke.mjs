@@ -105,11 +105,34 @@ try {
   await scale.selectOption("1:100");
   await page.waitForFunction(() => window.__sawhorse.sheet.render()?.viewports[0]?.factor === .01);
   await sheetText.filter({hasText:"PLAN 1:100"}).first().waitFor({state:"attached"});
+  const waitFrame = () => page.waitForFunction(() => {
+    const v = window.__sawhorse.sheet.render()?.viewports[0];
+    return v && Math.abs(v.factor-.01)<1e-10 && v.rect.every((n,i) => Math.abs(n-[.045,.05,.18,.12][i])<1e-9);
+  });
+  for (const [name,value] of [["Frame X","45"],["Frame Y","50"],["Frame width","180"],["Frame height","120"]]) {
+    const f = page.getByRole("textbox",{name,exact:true});
+    await f.fill(value);
+    await f.press("Enter");
+  }
+  await waitFrame();
+  const layout = page.getByRole("combobox",{name:"Title block layout"});
+  assert.equal(await layout.inputValue(),"architectural");
+  await sheetField("Studio","Example studio");
+  await sheetField("Project number","24-001");
   await sheetField("Project","Scope sheet QA");
   await sheetField("Drawn by","DC");
   await sheetField("Title","General arrangement");
-  await sheetField("Sheet","A-001");
+  await sheetField("Drawing number","A-001");
+  await sheetField("Checked by","AB");
+  await sheetField("Drawing status","For review");
   await sheetField("Revision","P01");
+  await layout.selectOption("classic");
+  await page.getByRole("textbox",{name:"Sheet",exact:true}).waitFor();
+  assert.equal(await page.getByRole("textbox",{name:"Studio",exact:true}).count(),0);
+  await layout.selectOption("architectural");
+  await page.getByRole("textbox",{name:"Studio",exact:true}).waitFor();
+  await sheetText.filter({hasText:"Example studio"}).first().waitFor({state:"attached"});
+  assert.equal(await page.getByRole("textbox",{name:"Drawing status",exact:true}).inputValue(),"For review");
   await page.screenshot({path:"scope-smoke/architectural-a3.png"});
   await addSheet.click();
   await page.locator('.sheet-tabs [data-sheet="Sheet 2"][aria-selected="true"]').waitFor();
@@ -117,7 +140,11 @@ try {
   await page.waitForFunction(() => document.querySelector('input[aria-label="Project"]')?.value === "Scope sheet QA");
   assert.equal(await page.getByRole("textbox",{name:"Drawn by",exact:true}).inputValue(),"DC");
   assert.equal(await page.getByRole("textbox",{name:"Revision",exact:true}).inputValue(),"");
-  assert.equal(await page.getByRole("textbox",{name:"Sheet",exact:true}).inputValue(),"");
+  assert.equal(await page.getByRole("textbox",{name:"Drawing number",exact:true}).inputValue(),"");
+  assert.equal(await page.getByRole("textbox",{name:"Studio",exact:true}).inputValue(),"Example studio");
+  assert.equal(await page.getByRole("textbox",{name:"Project number",exact:true}).inputValue(),"24-001");
+  assert.equal(await page.getByRole("textbox",{name:"Checked by",exact:true}).inputValue(),"");
+  assert.equal(await page.getByRole("textbox",{name:"Drawing status",exact:true}).inputValue(),"");
   await paperSelect.selectOption("a0");
   await waitPaper(1.189,.841);
   await paperSelect.selectOption("a1");
@@ -130,6 +157,7 @@ try {
   const [sheetPdf] = await Promise.all([page.waitForEvent("download"),page.locator('[data-export="pdf-all"]').click()]);
   const pdfBytes = readFileSync(await sheetPdf.path()).toString("latin1");
   assert.ok(pdfBytes.startsWith("%PDF-"));
+  for (const v of ["Example studio","24-001","A-001","P01","AB","For review"]) assert.ok(pdfBytes.includes("(" + v + ") Tj"), `PDF title block missing ${v}`);
   const sizes = [...pdfBytes.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)].map(m=>[Number(m[1]),Number(m[2])]);
   assert.equal(sizes.length,2);
   for (const [i,[w,h]] of [[.420,.297],[.841,.594]].entries()) {
@@ -153,7 +181,9 @@ try {
   await page.waitForFunction(() => window.__sawhorse.sheet.render()?.viewports[0]?.factor === .01);
   await sheetText.filter({hasText:"General arrangement"}).first().waitFor({state:"attached"});
   await sheetText.filter({hasText:"PLAN 1:100"}).first().waitFor({state:"attached"});
-  console.log("Professional sheets: A3 default, A0 and A1, metric viewport scale, inherited project fields, vector multi-page PDF sizes and native roundtrip passed.");
+  await waitFrame();
+  for (const v of ["Example studio","24-001","A-001","P01","AB","For review"]) await sheetText.filter({hasText:v}).first().waitFor({state:"attached"});
+  console.log("Professional sheets: paper, scales, exact viewport frames, architectural and classic title block, inherited project details, vector PDF content/size and native roundtrip passed.");
   await modelMode.click();
 
   // A separate dark browser context also starts in Scope's metric mode.

@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CutColumn, DimKind, DimStyle, ItemKind, LengthFormat, Scale, SheetRow, SheetSetup, TitleBlock, ViewportSource } from "../kernel/sheetTypes";
 import type { SceneDef } from "../kernel/types";
+import { isScopeBuild } from "../lib/scopeBuild";
 import { CUT_COLUMNS, FORMATS, ITEM_NAMES, STD_VIEWS, canBeToScale, captionFor, formatKey, localDate, newSetup, paperChoice, paperFromChoice, paperOptions, paperSize, paperText, parsePaper, scaleGroups, scaleKey, scaleLabel, sourceLabel, type PaperChoice } from "./paper";
 import type { SheetRender } from "./render";
 import type { SheetToolId } from "./SheetCanvas";
@@ -302,6 +303,24 @@ function ItemProps({ id, kind, props, render }: { id: number; kind: ItemKind; pr
             />
             <ScaleSelect value={kind.scale} toScale={toScale} metric={props.metric} onChange={(scale) => set({ ...kind, scale, caption: caption(kind.source, scale) })} />
             {!toScale ? <p className="note">An isometric or perspective view is never to scale: it fits its frame.</p> : null}
+            {isScopeBuild() ? (
+              <>
+                <p className="sp-read"><b>Frame position and size</b></p>
+                <div className="sp-grid2">
+                  {(["Frame X", "Frame Y", "Frame width", "Frame height"] as const).map((label, i) => (
+                    <LengthField key={label} label={label} value={kind.rect[i]} units={units} min={i < 2 ? -2 : 0.002} onCommit={(value) =>
+                      update((cur) => {
+                        if (cur.kind !== "viewport") return null;
+                        const rect = [...cur.rect] as typeof cur.rect;
+                        rect[i] = value;
+                        return { ...cur, rect };
+                      })
+                    } />
+                  ))}
+                </div>
+                <p className="note">Measured from the top-left of the paper. Changing the frame does not change a fixed drawing scale.</p>
+              </>
+            ) : null}
             {info?.problem ? <p className="note err">Cannot draw: {info.problem}</p> : null}
             <Field label="Caption" value={kind.caption ?? ""} placeholder="No caption" onCommit={(c) => set({ ...kind, caption: c.trim() ? c : null })} />
             <label className="sp-check">
@@ -595,15 +614,35 @@ export function SheetsPane(props: SheetsPaneProps) {
               <label className="sp-check">
                 <input type="checkbox" aria-label="Show the title block" checked={setup.title?.show !== false} onChange={(e) => title({ show: e.currentTarget.checked })} /> Show the title block
               </label>
+              {isScopeBuild() ? (
+                <label className="sp-field">
+                  <span>Layout</span>
+                  <select aria-label="Title block layout" value={setup.title?.architectural ? "architectural" : "classic"}
+                    onChange={(e) => title({ architectural: e.currentTarget.value === "architectural" })}>
+                    <option value="architectural">Architectural</option>
+                    <option value="classic">Classic</option>
+                  </select>
+                </label>
+              ) : null}
+              {setup.title?.architectural ? (
+                <Field label="Studio" value={setup.title.studio ?? ""} placeholder="Studio or practice name" onCommit={(v) => title({ studio: v })} />
+              ) : null}
               <Field label="Title" value={setup.title?.title ?? ""} placeholder={setup.name} onCommit={(v) => title({ title: v })} />
               <Field label="Project" value={setup.title?.project ?? ""} onCommit={(v) => title({ project: v })} />
+              {setup.title?.architectural ? <Field label="Project number" value={setup.title.project_number ?? ""} onCommit={(v) => title({ project_number: v })} /> : null}
               <div className="sp-grid2">
-                <Field label="Sheet" value={setup.title?.sheet ?? ""} placeholder={`${sheets.findIndex((x) => x.id === row.id) + 1} of ${sheets.length}`} onCommit={(v) => title({ sheet: v })} />
+                <Field label={setup.title?.architectural ? "Drawing number" : "Sheet"} value={setup.title?.sheet ?? ""} placeholder={`${sheets.findIndex((x) => x.id === row.id) + 1} of ${sheets.length}`} onCommit={(v) => title({ sheet: v })} />
                 <Field label="Scale" value={setup.title?.scale ?? ""} placeholder="From the views" onCommit={(v) => title({ scale: v })} />
                 <Field label="Date" value={setup.title?.date ?? ""} placeholder="YYYY-MM-DD" onCommit={(v) => title({ date: v })} />
                 <Field label="Revision" value={setup.title?.revision ?? ""} onCommit={(v) => title({ revision: v })} />
               </div>
               <Field label="Drawn by" value={setup.title?.drawn_by ?? ""} onCommit={(v) => title({ drawn_by: v })} />
+              {setup.title?.architectural ? (
+                <>
+                  <Field label="Checked by" value={setup.title.checked_by ?? ""} onCommit={(v) => title({ checked_by: v })} />
+                  <Field label="Drawing status" value={setup.title.status ?? ""} placeholder="e.g. For review" onCommit={(v) => title({ status: v })} />
+                </>
+              ) : null}
               <button type="button" className="btn" onClick={() => title({ date: localDate() })}>
                 Today's date
               </button>

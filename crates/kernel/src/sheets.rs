@@ -116,6 +116,17 @@ pub struct TitleBlock {
     pub drawn_by: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub revision: String,
+    /// Optional expanded architectural title block. Old sheets retain their classic layout.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub architectural: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub studio: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub project_number: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub checked_by: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub status: String,
 }
 
 fn yes() -> bool {
@@ -141,6 +152,10 @@ impl TitleBlock {
             &self.drawn_by,
             &self.revision,
         ]
+    }
+
+    fn architectural_fields(&self) -> [&str; 4] {
+        [&self.studio, &self.project_number, &self.checked_by, &self.status]
     }
 }
 
@@ -230,6 +245,7 @@ impl SheetSetup {
             .title
             .fields()
             .iter()
+            .chain(self.title.architectural_fields().iter())
             .any(|f| f.chars().count() > MAX_TEXT)
         {
             return bad("a title block field is longer than 500 characters");
@@ -251,6 +267,12 @@ impl SheetSetup {
         self.format.hash_into(h);
         h.u64(u64::from(self.title.show));
         self.title.fields().iter().for_each(|f| h.tag(f));
+        // Preserve the exact old document hash when the new fields are absent.
+        if self.title.architectural || self.title.architectural_fields().iter().any(|f| !f.is_empty()) {
+            h.tag("architectural-title-v1");
+            h.u64(u64::from(self.title.architectural));
+            self.title.architectural_fields().iter().for_each(|f| h.tag(f));
+        }
     }
 }
 
@@ -1266,6 +1288,34 @@ mod tests {
         let mut bad = s;
         bad.name = " ".into();
         assert!(bad.check().is_err());
+    }
+
+    #[test]
+    fn architectural_title_is_optional_validated_and_hashed() {
+        let legacy = SheetSetup::named("Plan");
+        let encoded = serde_json::to_string(&legacy).unwrap();
+        assert!(!encoded.contains("architectural"));
+        let back: SheetSetup = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(back, legacy);
+        let mut a = legacy.clone();
+        a.title.architectural = true;
+        a.title.studio = "Studio name".into();
+        a.title.project_number = "24-001".into();
+        a.title.checked_by = "AB".into();
+        a.title.status = "For review".into();
+        assert!(a.check().is_ok());
+        assert_eq!(serde_json::from_str::<SheetSetup>(&serde_json::to_string(&a).unwrap()).unwrap(), a);
+        let hash = |s: &SheetSetup| {
+            let mut h = StableHasher::default();
+            s.hash_into(&mut h);
+            h.finish()
+        };
+        assert_ne!(hash(&a), hash(&legacy));
+        let before = hash(&a);
+        a.title.architectural = false;
+        assert_ne!(hash(&a), before);
+        a.title.status = "x".repeat(MAX_TEXT + 1);
+        assert!(a.check().is_err());
     }
 
     #[test]

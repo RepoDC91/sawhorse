@@ -22,6 +22,12 @@ export interface TitleBlock {
   scale?: string;
   drawn_by?: string;
   revision?: string;
+  /** Expanded architectural title block (classic when absent). */
+  architectural?: boolean;
+  studio?: string;
+  project_number?: string;
+  checked_by?: string;
+  status?: string;
 }
 
 export interface SheetSetup {

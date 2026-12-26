@@ -71,7 +71,14 @@ export function paperSize(s: SheetSetup): [number, number] {
 export function newSetup(name: string, metric: boolean, scope = isScopeBuild(), previousTitle?: SheetSetup["title"]): SheetSetup {
   // Only project-wide details carry between Scope sheets; drawing titles, numbers,
   // revisions, dates and scale annotations always belong to the new drawing.
-  const title = { show: true, ...(scope && previousTitle?.project ? { project: previousTitle.project } : {}), ...(scope && previousTitle?.drawn_by ? { drawn_by: previousTitle.drawn_by } : {}) };
+  const title: SheetSetup["title"] = {
+    show: true,
+    ...(scope ? { architectural: true } : {}),
+    ...(scope && previousTitle?.project ? { project: previousTitle.project } : {}),
+    ...(scope && previousTitle?.drawn_by ? { drawn_by: previousTitle.drawn_by } : {}),
+    ...(scope && previousTitle?.studio ? { studio: previousTitle.studio } : {}),
+    ...(scope && previousTitle?.project_number ? { project_number: previousTitle.project_number } : {}),
+  };
   if (metric) {
     return { name, paper: { kind: scope ? "a3" : "a4" }, landscape: true, margins: [10 * MM, 10 * MM, 10 * MM, 10 * MM], units: "millimetres", grid: 2.5 * MM, format: { kind: "millimetres", places: 0 }, title };
   }

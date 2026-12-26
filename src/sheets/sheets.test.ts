@@ -47,12 +47,12 @@ describe("paper", () => {
   });
 
   it("starts Scope metric sheets at A3 landscape, keeping existing formats and project details", () => {
-    const previous = { show: false, project: "Interior refurbishment", drawn_by: "DC", title: "Plan", sheet: "A-001", revision: "P01", date: "2026-12-24", scale: "1:50" };
+    const previous = { show: false, project: "Interior refurbishment", drawn_by: "DC", title: "Plan", sheet: "A-001", revision: "P01", date: "2026-12-24", scale: "1:50", studio: "Example studio", project_number: "24-001", checked_by: "AB", status: "For review" };
     const s = newSetup("Sheet 2", true, true, previous);
     expect(s.paper).toEqual({ kind: "a3" });
     expect(paperSize(s)).toEqual([420 * MM, 297 * MM]);
     expect(s.units).toBe("millimetres");
-    expect(s.title).toEqual({ show: true, project: "Interior refurbishment", drawn_by: "DC" });
+    expect(s.title).toEqual({ show: true, architectural: true, project: "Interior refurbishment", drawn_by: "DC", studio: "Example studio", project_number: "24-001" });
     expect(newSetup("Sheet 2", true, false, previous).title).toEqual({ show: true });
     expect(newSetup("Sheet 2", true, false).paper.kind).toBe("a4");
     expect(newSetup("Sheet 2", false, true).paper.kind).toBe("letter");
